@@ -4,6 +4,8 @@ Windows x64 与 macOS Apple Silicon 桌面剪辑助手，包含**视频下载与
 
 macOS 版由 GitHub Actions 在 Apple Silicon runner 构建，并通过自动化测试和打包检查；WKWebView、Keychain、拖放与导出流程尚未在真实 Mac 上逐项人工验收，详见本次安全审核报告。
 
+当前发布版本：[v20261129-094106（2026-11-29）](https://github.com/zy2589/-/releases/tag/v20261129-094106)，提供 Windows x64 与 macOS Apple Silicon 安装包；[查看下载与 SHA-256 校验文件](https://github.com/zy2589/-/releases/tag/v20261129-094106)或[安全审核报告](docs/security/reports/security-audit-20261129.md)。
+
 ## 版权与使用范围
 
 本软件及本仓库内容仅供作者本人和朋友个人使用。仓库公开仅用于版本备份和恢复，不代表授权其他人使用或再分发。未经作者许可，不得转售、公开传播或用于商业用途。第三方依赖、模型及素材遵循其各自的许可证。
