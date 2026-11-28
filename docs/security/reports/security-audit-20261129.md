@@ -2,13 +2,13 @@
 
 - 审核日期：2026-11-29（Pacific/Auckland）
 - 审核对象：当前工作区源码、依赖清单/锁文件、构建和打包脚本、现有 Windows 发布压缩包及本次 Windows 构建输出
-- 状态：代码审查、Windows 测试与构建已完成；macOS Apple Silicon 构建与运行验证尚待 GitHub Actions 实际执行；本报告不是发布就绪证明
+- 状态：代码审查、Windows 测试与构建已完成；macOS Apple Silicon GitHub Actions 已执行一次但构建失败（run `46142323345`，exit code 101）。当前 GitHub 页面要求登录才能查看日志，失败原因待确认，未生成 macOS 工件，也未进行 macOS 运行验证；本报告不是发布就绪证明
 
 ## 1. 项目概况与范围
 
 项目是以 Python 3.14/Tkinter、Node.js 22、原生 HTML/CSS/JavaScript 和少量 C#/.NET Framework 构成的桌面剪辑/下载应用。Windows 使用 WinForms/WebView2 宿主、FFmpeg、MLT、ONNX Runtime GPU、DeepFilterNet 和 sherpa-onnx。源码约 298 个项目文件；本次阅读了源码、测试、文档、PowerShell 打包脚本、Python requirements、Node package/lock、MLT staging 与安装包生成脚本，并扫描两份 Windows ZIP 的文件名和文本内容。
 
-代码审查重点覆盖本地 HTTP/RPC 服务、WebView 消息桥、上传与素材路径、项目数据读写、压缩包解压、子进程调用、凭据持久化、依赖和发布脚本。本次新增的 macOS 工作流只构建并保留 CI 工件，权限为 `contents: read`，第三方 Actions 固定到完整提交 SHA；尚未取得实际运行结果。二进制模型、媒体运行库及第三方打包组件只检查了来源/打包路径与完整性检查，未对每个二进制做反汇编或模糊测试。
+代码审查重点覆盖本地 HTTP/RPC 服务、WebView 消息桥、上传与素材路径、项目数据读写、压缩包解压、子进程调用、凭据持久化、依赖和发布脚本。本次新增的 macOS 工作流只构建并保留 CI 工件，权限为 `contents: read`，第三方 Actions 固定到完整提交 SHA；Apple Silicon runner 已启动构建，但构建步骤以 exit code 101 失败。GitHub 页面目前要求登录后查看详细日志，根因待确认。二进制模型、媒体运行库及第三方打包组件只检查了来源/打包路径与完整性检查，未对每个二进制做反汇编或模糊测试。
 
 ### 直接依赖及本地版本
 
@@ -41,7 +41,7 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 | 编号 | 类别 | 严重级别 | 位置 | 状态 |
 |---|---|---|---|---|
 | SEC-01 | 代码 / XSS | Medium | `core/editor_runtime/src/ui/scripts/01-core-state.js:1304` | 已修复 |
-| SEC-02 | 发布配置 / 密钥保护 | Low | `.gitignore:1` | 已修复 |
+| SEC-02 | 发布配置 / 密钥保护 | Low | `.gitignore:5` | 已修复 |
 | SEC-03 | 依赖可复现性 | Low | `requirements.txt:1` | 建议关注 |
 | SEC-04 | macOS 凭据保护 | Medium | `core/editor_runtime/src/secret-store.mjs:91`、`macos/KeychainHelper.swift:1` | 待 Apple Silicon 验证 |
 | SEC-05 | macOS 桌面宿主 | Medium | `core/embedded_editor_macos.py:264`、`core/embedded_editor_macos.py:446` | 待 Apple Silicon 验证 |
@@ -101,8 +101,8 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 - WebView2 只访问本地编辑器来源；外部窗口仅由用户点击的 HTTP(S) 链接打开；消息来源固定为编辑器 origin。
 - Windows 凭据用当前用户 DPAPI 保护，保护失败时不保存明文。
 - MLT 下载资源按 SHA-256 核验，包脚本会重新读取 ZIP 成员、校验文件数/哈希，并拒绝打入用户数据、凭据种子和私有缓存。
-- 新增 `.github/workflows/build-macos.yml`：仅响应指定分支 push 或手动启动，使用 Apple Silicon `macos-15` runner，权限为 `contents: read`，Actions 固定到 SHA，不创建 Release 或标签；CI 尚未运行。
-- Mac 构建脚本将 DeepFilterNet 固定到上游提交 `978576aa8400552a4ce9730838c635aa30db5e61` 并使用 `cargo --locked`；Shotcut DMG 使用 SHA-256 校验。以上构建逻辑尚未在 Apple Silicon runner 执行。
+- 新增 `.github/workflows/build-macos.yml`：仅响应指定分支 push 或手动启动，使用 Apple Silicon `macos-15` runner，权限为 `contents: read`，Actions 固定到 SHA，不创建 Release 或标签。首次 CI run `46142323345` 的构建步骤失败，未上传工件。
+- Mac 构建脚本将 DeepFilterNet 固定到上游提交 `978576aa8400552a4ce9730838c635aa30db5e61` 并使用 `cargo --locked`；Shotcut DMG 使用 SHA-256 校验。runner 已进入构建步骤并返回 exit code 101；详细日志因 GitHub 登录门槛尚未读取，失败原因待确认。
 - 文本密钥扫描覆盖源码、配置、文档和两个 ZIP，共扫描每包 2,491 个文本文件。仅发现 yt-dlp 上游 extractor 中 5 个类似密钥格式的服务端常量；它们不是本项目账号凭据，未输出明文或误删。未发现仓库自有 API key、访问令牌、私钥、数据库凭据、Webhook 或已跟踪 `.env`。
 
 ## 6. 构建与测试
@@ -110,7 +110,7 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 - Windows `build.ps1` 及其打包前检查已运行成功：媒体预检通过、Python 单测 4 项通过、Node 安全测试 7 项通过，PyInstaller 与 .NET WebView2 宿主构建成功。首轮预检发现 `core/preflight_media.py` 使用 `os.name` 但缺少 `import os`，已修复后重跑通过。
 - 本次成功构建生成的是 Windows 应用目录，不是最终 Release 安装包/便携包；配套 ZIP/DMG、SHA-256 和最终制品扫描要等 Mac 版构建验证后再制作。
 - 打包日志出现可选 ONNX quantization/TensorRT DLL 缺失提示；代码没有调用 `onnxruntime.quantization` 或 TensorRT API。这些不是当前已确认的运行时漏洞。
-- **macOS 构建/运行未完成。** 报告中的 WKWebView、Keychain Helper、Apple Silicon 依赖和媒体处理功能均须在 macOS runner 上验证。
+- **macOS 构建/运行未完成。** 首次 Apple Silicon CI 构建失败（exit code 101），未生成工件；WKWebView、Keychain Helper、依赖和媒体处理功能均须在修复失败原因后重新构建并运行验证。
 
 ## 7. 剩余风险与后续建议
 
