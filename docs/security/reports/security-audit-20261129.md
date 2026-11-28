@@ -8,7 +8,7 @@
 
 项目是以 Python 3.14/Tkinter、Node.js 22、原生 HTML/CSS/JavaScript 和少量 C#/.NET Framework 构成的桌面剪辑/下载应用。Windows 使用 WinForms/WebView2 宿主、FFmpeg、MLT、ONNX Runtime GPU、DeepFilterNet 和 sherpa-onnx。源码约 298 个项目文件；本次阅读了源码、测试、文档、PowerShell 打包脚本、Python requirements、Node package/lock、MLT staging 与安装包生成脚本，并扫描两份 Windows ZIP 的文件名和文本内容。
 
-代码审查重点覆盖本地 HTTP/RPC 服务、WebView 消息桥、上传与素材路径、项目数据读写、压缩包解压、子进程调用、凭据持久化、依赖和发布脚本。本次新增的 macOS 工作流只构建并保留 CI 工件，权限为 `contents: read`，第三方 Actions 固定到完整提交 SHA；前三次 CI 的 Rust 依赖、feature 检查和许可证路径问题均已修复。第四次 CI 暴露 macOS `/var` 与 `/private/var` 路径别名问题，路径校验已修复；第五次 CI 的 Python 4 项和 Node 安全测试 7 项均通过，但媒体预检因字体模块导入 Windows 专用 `winreg` 失败，已实现跨平台系统字体发现和随包字体回退，待 GitHub Actions 复跑。二进制模型、媒体运行库及第三方打包组件只检查了来源/打包路径与完整性检查，未对每个二进制做反汇编或模糊测试。
+代码审查重点覆盖本地 HTTP/RPC 服务、WebView 消息桥、上传与素材路径、项目数据读写、压缩包解压、子进程调用、凭据持久化、依赖和发布脚本。本次新增的 macOS 工作流只构建并保留 CI 工件，权限为 `contents: read`，第三方 Actions 固定到完整提交 SHA；前三次 CI 的 Rust 依赖、feature 检查和许可证路径问题均已修复。第四次 CI 暴露 macOS `/var` 与 `/private/var` 路径别名问题，路径校验已修复；第五次 CI 的 Python 4 项和 Node 安全测试 7 项通过，但媒体预检因字体模块导入 Windows 专用 `winreg` 失败，已实现跨平台系统字体发现和随包字体回退。第七次 CI 的测试及 Rust 构建均通过，随后媒体预检未使用 `CLIPASSIST_MEDIA_ROOT` 指向的临时 FFmpeg；预检现改用应用共用的媒体定位函数，待复跑。二进制模型、媒体运行库及第三方打包组件只检查了来源/打包路径与完整性检查，未对每个二进制做反汇编或模糊测试。
 
 ### 直接依赖及本地版本
 
@@ -119,17 +119,19 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 - WebView2 只访问本地编辑器来源；外部窗口仅由用户点击的 HTTP(S) 链接打开；消息来源固定为编辑器 origin。
 - Windows 凭据用当前用户 DPAPI 保护，保护失败时不保存明文。
 - MLT 下载资源按 SHA-256 核验，包脚本会重新读取 ZIP 成员、校验文件数/哈希，并拒绝打入用户数据、凭据种子和私有缓存。
-- 新增 `.github/workflows/build-macos.yml`：仅响应指定分支 push 或手动启动，使用 Apple Silicon `macos-15` runner，权限为 `contents: read`，Actions 固定到 SHA，不创建 Release 或标签。前五次 CI run `46142323345`、`46180566855`、`46181195597`、`46182144162`、`46183243560` 均失败，未上传工件；第五次的 Python 4 项和 Node 安全测试 7 项通过，随后媒体预检因 `local_design.py` 无条件导入 Windows 专用 `winreg` 退出。现已改为按平台发现系统字体，并在 macOS 使用 bundled fonts 作为回退，等待第六次运行。
-- 新增 `.github/workflows/build-windows.yml`，在 Windows `windows-2025` runner 上创建 Python 3.14.10 虚拟环境、运行现有 `build.ps1`，再生成安装包 ZIP 与便携包 ZIP，校验后上传 Actions 工件；权限为 `contents: read`，Actions 固定到 SHA。首个 Windows workflow run `46184557385` 的 Python 媒体预检及 4 项 Python 回归通过，随后 UI 构建门禁因对源码多行字符串使用固定 LF 比较而在 Windows CRLF 工作区误报；现已先规范化换行符再执行同一安全检查，待复跑。
+- Mac 构建脚本将 DeepFilterNet 固定到上游提交 `978576aa8400552a4ce9730838c635aa30db5e61`，将其 `time` 依赖精确更新为 `0.3.49` 后以 `cargo --locked` 构建；Shotcut DMG 使用 SHA-256 校验。首次 run `46142323345` 的日志显示 `time@0.3.28` 在 `format_description/parse/mod.rs` 触发 E0282 后退出 101；第二次 run `46180566855` 的日志显示 `cargo tree` 未启用构建 features，导致 package 选择失败并退出 101；第三次 run `46181195597` 的 Rust 构建成功，随后在 `resources/editor-runtime/LICENSE.txt` 不存在时退出，已更正为复制固定 DeepFilterNet 源的许可证文件。第四次 run 因 macOS 路径别名导致两项安全测试失败，现已修复并在第五次通过；第五次 run 随后因字体发现逻辑仅支持 Windows 而失败，已修复，待复跑。
+- 新增 `.github/workflows/build-macos.yml`：仅响应指定分支 push 或手动启动，使用 Apple Silicon `macos-15` runner，权限为 `contents: read`，Actions 固定到 SHA，不创建 Release 或标签。前五次 CI run `46142323345`、`46180566855`、`46181195597`、`46182144162`、`46183243560` 均失败，未上传工件；第六次 run `46184557343` 被后续源码提交取消。第七次 run `46185023595` 的 Python 4 项和 Node 安全测试 7 项、DeepFilterNet Rust 构建、Shotcut 校验均通过，随后媒体预检因硬编码 `resources/ffmpeg/ffmpeg` 且未使用 `CLIPASS_MEDIA_ROOT` 而失败；现已改用应用共用的媒体定位函数，待下一次 CI 验证。
+- 新增 `.github/workflows/build-windows.yml`，在 Windows `windows-2025` runner 上创建 Python 3.14.10 虚拟环境、运行现有 `build.ps1`，再生成安装包 ZIP 与便携包 ZIP，校验后上传 Actions 工件；权限为 `contents: read`，Actions 固定到 SHA。首个 Windows workflow run `46184557385` 的 Python 媒体预检及 4 项 Python 回归通过，随后 UI 构建门禁因对源码多行字符串使用固定 LF 比较而在 Windows CRLF 工作区误报；已先规范化换行再执行同一检查。第二次 run `46185023557` 的完整 Windows 构建/打包步骤已成功，工件上传步骤仍在进行；随后媒体定位改为共用函数，需在最新提交再次确认。
+- Mac 构建脚本将 DeepFilterNet 固定到上游提交 `978576aa8400552a4ce9730838c635aa30db5e61`，将其 `time` 依赖精确更新为 `0.3.49` 后以 `cargo --locked` 构建；Shotcut DMG 使用 SHA-256 校验。首次 run `46142323345` 的日志显示 `time@0.3.28` 在 `format_description/parse/mod.rs` 触发 E0282 后退出 101；第二次 run `46180566855` 的日志显示 `cargo tree` 未启用构建 features，导致 package 选择失败并退出 101；第三次 run `46181195597` 的 Rust 构建成功，随后在 `resources/editor-runtime/LICENSE.txt` 不存在时退出，已更正为复制固定 DeepFilterNet 源的许可证文件。第四次 run 因 macOS 路径别名导致两项安全测试失败，现已修复并在第五次通过；第五次 run 因字体发现逻辑仅支持 Windows 而失败，已修复；第七次运行通过 Node/Python 测试后，在预检使用 FFmpeg 路径时失败，修复待 CI 验证。
 - Mac 构建脚本将 DeepFilterNet 固定到上游提交 `978576aa8400552a4ce9730838c635aa30db5e61`，将其 `time` 依赖精确更新为 `0.3.49` 后以 `cargo --locked` 构建；Shotcut DMG 使用 SHA-256 校验。首次 run `46142323345` 的日志显示 `time@0.3.28` 在 `format_description/parse/mod.rs` 触发 E0282 后退出 101；第二次 run `46180566855` 的日志显示 `cargo tree` 未启用构建 features，导致 package 选择失败并退出 101；第三次 run `46181195597` 的 Rust 构建成功，随后在 `resources/editor-runtime/LICENSE.txt` 不存在时退出，已更正为复制固定 DeepFilterNet 源的许可证文件。第四次 run 因 macOS 路径别名导致两项安全测试失败，现已修复并在第五次通过；第五次 run 随后因字体发现逻辑仅支持 Windows 而失败，已修复，待复跑。
 - 文本密钥扫描覆盖源码、配置、文档和两个 ZIP，共扫描每包 2,491 个文本文件。仅发现 yt-dlp 上游 extractor 中 5 个类似密钥格式的服务端常量；它们不是本项目账号凭据，未输出明文或误删。未发现仓库自有 API key、访问令牌、私钥、数据库凭据、Webhook 或已跟踪 `.env`。
 
 ## 6. 构建与测试
 
-- Windows 本机 `build.ps1` 的上一次打包前检查曾通过：媒体预检通过、Python 单测 4 项、Node 安全测试 7 项通过，PyInstaller 与 .NET WebView2 宿主构建成功。新增 GitHub Windows workflow run `46184557385` 也通过 Python 媒体预检和 4 项 Python 回归，但 UI 生成门禁受 Windows CRLF 行尾影响而失败；现已让校验先规范化换行，尚待 GitHub 复跑确认。首轮预检发现 `core/preflight_media.py` 使用 `os.name` 但缺少 `import os`，已修复后重跑通过。
-- 当前提交尚未生成 Windows 或 macOS 发布工件。GitHub Windows workflow 负责验证后生成安装 ZIP 和便携 ZIP；macOS workflow 生成 `.zip` 与 `.dmg`，各自附 SHA-256。两边工件和最终扫描需等两套 workflow 通过后确认。
+- Windows 本机 `build.ps1` 的上一次打包前检查曾通过：媒体预检通过、Python 单测 4 项、Node 安全测试 7 项通过，PyInstaller 与 .NET WebView2 宿主构建成功。新增 GitHub Windows workflow run `46184557385` 的 UI 构建门禁受 CRLF 影响；行尾修复后 run `46185023557` 的应用构建和打包成功，上传步骤当时仍在进行。`core/preflight_media.py` 现改为使用共用媒体定位逻辑，当前 Windows 媒体预检本地已通过；最新 GitHub 构建尚待完成。
+- 当前提交尚未生成同一提交上的 Windows/macOS 发布工件。GitHub Windows workflow 负责验证后生成安装 ZIP 和便携 ZIP；macOS workflow 生成 `.zip` 与 `.dmg`，各自附 SHA-256。两边工件和最终扫描需等最新提交的两套 workflow 通过后确认。
 - 打包日志出现可选 ONNX quantization/TensorRT DLL 缺失提示；代码没有调用 `onnxruntime.quantization` 或 TensorRT API。这些不是当前已确认的运行时漏洞。
-- **macOS 构建/运行尚未完成。** 前四次 Apple Silicon CI 的 Rust 依赖、feature 检查、许可证路径和路径别名问题已修复。第五次 run `46183243560` 的 Node 安全测试 7/7 与 Python 4 项通过，但媒体预检触发 `ModuleNotFoundError: No module named 'winreg'`；跨平台字体修复已在当前源码，尚待 CI 验证。即使构建工件生成，还须验证 WKWebView、Keychain Helper、依赖和媒体处理功能。
+- **macOS 构建/运行尚未完成。** 前四次 Apple Silicon CI 的 Rust 依赖、feature 检查、许可证路径和路径别名问题已修复。第五次的 Node 7/7 和 Python 4 项通过但字体枚举失败；第七次 `46185023595` 的 Node 7/7、Python 4 项和 Rust 构建通过，但预检没有采用暂存媒体目录中的 FFmpeg。现已修正媒体工具定位，等待最新 CI。即使工件生成，还须验证 WKWebView、Keychain Helper、依赖和媒体处理功能。
 
 ## 7. 剩余风险与后续建议
 

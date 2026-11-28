@@ -17,12 +17,10 @@ from PIL import Image, ImageStat
 
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCE_DIR = ROOT / "resources"
-EXE_SUFFIX = ".exe" if os.name == "nt" else ""
-FFMPEG = RESOURCE_DIR / "ffmpeg" / f"ffmpeg{EXE_SUFFIX}"
-FFPROBE = RESOURCE_DIR / "ffmpeg" / f"ffprobe{EXE_SUFFIX}"
 sys.path.insert(0, str(ROOT / "core" / "downloader_runtime"))
 sys.path.insert(0, str(ROOT))
 
+from core.media_runtime import media_binary
 from core.denoise import denoise_video
 import app as downloader_app
 from app import (App, clipboard_field_rows, clipboard_link_groups, clipboard_matrix,
@@ -31,6 +29,9 @@ from app import (App, clipboard_field_rows, clipboard_link_groups, clipboard_mat
                  clean_video_title, try_publish_title_png)
 from local_design import normalize_manual_title_lines, replace_title, salient_title_spans
 from page_cache import extract_phone_input, format_phone_like
+
+FFMPEG = media_binary(RESOURCE_DIR, "ffmpeg")
+FFPROBE = media_binary(RESOURCE_DIR, "ffprobe")
 
 
 def run(args):
