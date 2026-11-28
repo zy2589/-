@@ -265,7 +265,9 @@ def main():
         raise RuntimeError("标题手动分行预检失败：错误改写文字没有被拦截。")
 
     with tempfile.TemporaryDirectory(prefix="clipassistant-preflight-") as temp:
-        root = Path(temp)
+        # macOS may expose the temporary directory through /var while
+        # destination() resolves it to /private/var. Compare one canonical root.
+        root = Path(temp).resolve()
         moving = root / "moving.mp4"
         cover = root / "cover.jpg"
         attached = root / "source-with-cover.mp4"
