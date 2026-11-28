@@ -8,7 +8,7 @@
 
 项目是以 Python 3.14/Tkinter、Node.js 22、原生 HTML/CSS/JavaScript 和少量 C#/.NET Framework 构成的桌面剪辑/下载应用。Windows 使用 WinForms/WebView2 宿主、FFmpeg、MLT、ONNX Runtime GPU、DeepFilterNet 和 sherpa-onnx。源码约 298 个项目文件；本次阅读了源码、测试、文档、PowerShell 打包脚本、Python requirements、Node package/lock、MLT staging 与安装包生成脚本，并扫描两份 Windows ZIP 的文件名和文本内容。
 
-代码审查重点覆盖本地 HTTP/RPC 服务、WebView 消息桥、上传与素材路径、项目数据读写、压缩包解压、子进程调用、凭据持久化、依赖和发布脚本。本次新增的 macOS 工作流只构建并保留 CI 工件，权限为 `contents: read`，第三方 Actions 固定到完整提交 SHA；前两次 Rust 依赖问题和 feature 检查问题已修复。第三次 CI 已成功编译 DeepFilterNet、校验 Shotcut DMG，并在复制许可证文件时失败；脚本现改为从固定的 DeepFilterNet 源目录复制其声明和 MIT/Apache 文本，待重跑验证。二进制模型、媒体运行库及第三方打包组件只检查了来源/打包路径与完整性检查，未对每个二进制做反汇编或模糊测试。
+代码审查重点覆盖本地 HTTP/RPC 服务、WebView 消息桥、上传与素材路径、项目数据读写、压缩包解压、子进程调用、凭据持久化、依赖和发布脚本。本次新增的 macOS 工作流只构建并保留 CI 工件，权限为 `contents: read`，第三方 Actions 固定到完整提交 SHA；前三次 CI 的 Rust 依赖、feature 检查和许可证路径问题均已修复。第四次 CI 已完成 DeepFilterNet 编译、Shotcut DMG 校验和 Python 测试，但两项 Node 安全测试因 macOS `/var` 与 `/private/var` 路径别名失败；已修正凭据目录规范化和测试比较方式，本地 Node 安全测试 7 项通过，待 CI 复跑。二进制模型、媒体运行库及第三方打包组件只检查了来源/打包路径与完整性检查，未对每个二进制做反汇编或模糊测试。
 
 ### 直接依赖及本地版本
 
@@ -46,6 +46,7 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 | SEC-04 | macOS 凭据保护 | Medium | `core/editor_runtime/src/secret-store.mjs:91`、`macos/KeychainHelper.swift:1` | 待 Apple Silicon 验证 |
 | SEC-05 | macOS 桌面宿主 | Medium | `core/embedded_editor_macos.py:264`、`core/embedded_editor_macos.py:446` | 待 Apple Silicon 验证 |
 | SEC-06 | 依赖 / Rust 构建 | Medium | `scripts/build_macos.sh:66`；上游 DeepFilterNet `Cargo.lock` (`time@0.3.28`) | 依赖及前三处 CI 阻塞已修复；待 CI 重跑验证 |
+| SEC-07 | 代码 / 凭据路径规范化 | Low | `core/editor_runtime/src/security.mjs:63` | 已修复；待 Apple Silicon CI 复跑 |
 
 本次未确认 Critical 或 High 的可利用漏洞。SEC-06 对应 RustSec 公告 `RUSTSEC-2026-0009`（CVSS 6.8 Medium）：受影响 API 仅在解析不可信 RFC 2822 日期时可能造成栈耗尽；本项目 Python/JavaScript 调用路径未发现此类解析，DeepFilterNet 上游二进制内部的该函数可达性待确认。升级至 `time@0.3.49` 消除了旧版构建错误并包含公告修复。SEC-04/05 是新建 macOS 路径的发布前验证项，并非已确认的 Windows 缺陷。
 
@@ -80,6 +81,13 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 - **风险 / 利用条件：** `time@0.3.28` 也受 `RUSTSEC-2026-0009` 影响；攻击需要应用调用其 RFC 2822 解析 API 并处理攻击者控制的日期。当前业务代码只把 WAV 文件路径交给 DeepFilterNet CLI（`core/denoise.py:251`），未发现 RFC 2822 日期解析调用；第三方二进制的完整调用可达性待确认。
 - **修复：** 在固定 DeepFilterNet 源提交之后，将单个间接依赖精确更新到 `time@0.3.49`，再用 `cargo build --locked` 构建。`0.3.49` 包含 `0.3.47` 的 RFC 2822 栈耗尽修复，且避免使用因编译器回归而被撤回的 `0.3.48`。首次构建的 E0282 已处理。第二次 run `46180566855` 在 `cargo tree -i time` 失败，因为默认 feature 集合未包含构建实际启用的 `bin,tract,wav-utils,transforms`，导致 Cargo 找不到该 package；依赖树检查现已使用相同 feature 参数并保持 `--locked`。第三次 run `46181195597` 已成功编译 `deep_filter 0.5.6` 并通过 Shotcut DMG SHA-256 校验，随后因 `resources/editor-runtime/LICENSE.txt` 不存在而在打包前退出；现从固定 DeepFilterNet 源复制许可证文件，待重跑验证。
 
+### SEC-07：macOS 路径别名绕过凭据目录校验
+
+- **位置 / 证据：** `core/editor_runtime/src/security.mjs:63`。第四次 CI run `46182144162` 的 Node 安全测试显示，macOS 临时目录以 `/var/folders/...` 返回、`realpath` 则解析为 `/private/var/folders/...`；原实现只规范化了目标文件路径，没有规范化 `supportRoot/secrets`，因此凭据目录拒绝测试没有抛出异常。
+- **风险 / 利用条件：** 当应用支持目录通过符号链接或 macOS 路径别名传入时，文件资源检查可能把 `secrets` 下的文件当作普通素材。标准默认目录是否出现该别名取决于运行环境；通过 `CLIPASSIST_SUPPORT_ROOT` 或其它别名路径可触发，具体外部利用仍需本机 WebView/RPC 暴露条件。
+- **级别：** Low。该问题只在路径别名导致比较基准不一致时触发，且请求仍受本地来源和会话令牌校验。
+- **修复：** 先解析支持目录和 `secrets` 目录的真实路径，再与真实目标比较；当凭据目录尚不存在时安全返回。测试改为比较 Raster 输出目录的真实路径，避免 `/var` 与 `/private/var` 的平台差异。Windows 本地 `node --test tests/security.test.mjs` 7 项通过，Apple Silicon CI 复跑待确认。
+
 ## 4. 依赖漏洞核对
 
 - 上一轮本地审计记录：`pip-audit --path .venv/Lib/site-packages` 检查 41 个发行包，未发现已知漏洞；`npm audit` 检查锁文件 2 个包，0 个已知漏洞。本轮复核时当前 Python 环境没有安装 `pip-audit`，npm audit 访问 registry 时 DNS 解析失败，因此无法在本轮独立刷新数据库；不得把本轮视作新的在线扫描结果。
@@ -111,8 +119,8 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 - WebView2 只访问本地编辑器来源；外部窗口仅由用户点击的 HTTP(S) 链接打开；消息来源固定为编辑器 origin。
 - Windows 凭据用当前用户 DPAPI 保护，保护失败时不保存明文。
 - MLT 下载资源按 SHA-256 核验，包脚本会重新读取 ZIP 成员、校验文件数/哈希，并拒绝打入用户数据、凭据种子和私有缓存。
-- 新增 `.github/workflows/build-macos.yml`：仅响应指定分支 push 或手动启动，使用 Apple Silicon `macos-15` runner，权限为 `contents: read`，Actions 固定到 SHA，不创建 Release 或标签。前三次 CI run `46142323345`、`46180566855`、`46181195597` 均失败，未上传工件；第三次已完成 Rust 构建，但尚未到应用测试或 PyInstaller 打包阶段。
-- Mac 构建脚本将 DeepFilterNet 固定到上游提交 `978576aa8400552a4ce9730838c635aa30db5e61`，将其 `time` 依赖精确更新为 `0.3.49` 后以 `cargo --locked` 构建；Shotcut DMG 使用 SHA-256 校验。首次 run `46142323345` 的日志显示 `time@0.3.28` 在 `format_description/parse/mod.rs` 触发 E0282 后退出 101；第二次 run `46180566855` 的日志显示 `cargo tree` 未启用构建 features，导致 package 选择失败并退出 101；第三次 run `46181195597` 的 Rust 构建成功，随后在 `resources/editor-runtime/LICENSE.txt` 不存在时退出，已更正为复制固定 DeepFilterNet 源的许可证文件。
+- 新增 `.github/workflows/build-macos.yml`：仅响应指定分支 push 或手动启动，使用 Apple Silicon `macos-15` runner，权限为 `contents: read`，Actions 固定到 SHA，不创建 Release 或标签。前四次 CI run `46142323345`、`46180566855`、`46181195597`、`46182144162` 均失败，未上传工件；第四次已完成 Rust 构建、Shotcut DMG SHA-256 校验及 Python 4 项测试，Node 安全测试 5/7 通过，剩余两项因路径别名失败；现已修复，等待第五次运行。
+- Mac 构建脚本将 DeepFilterNet 固定到上游提交 `978576aa8400552a4ce9730838c635aa30db5e61`，将其 `time` 依赖精确更新为 `0.3.49` 后以 `cargo --locked` 构建；Shotcut DMG 使用 SHA-256 校验。首次 run `46142323345` 的日志显示 `time@0.3.28` 在 `format_description/parse/mod.rs` 触发 E0282 后退出 101；第二次 run `46180566855` 的日志显示 `cargo tree` 未启用构建 features，导致 package 选择失败并退出 101；第三次 run `46181195597` 的 Rust 构建成功，随后在 `resources/editor-runtime/LICENSE.txt` 不存在时退出，已更正为复制固定 DeepFilterNet 源的许可证文件。第四次 run 因 macOS 路径别名导致两项安全测试失败，修复已在当前源码但尚未由 CI 验证。
 - 文本密钥扫描覆盖源码、配置、文档和两个 ZIP，共扫描每包 2,491 个文本文件。仅发现 yt-dlp 上游 extractor 中 5 个类似密钥格式的服务端常量；它们不是本项目账号凭据，未输出明文或误删。未发现仓库自有 API key、访问令牌、私钥、数据库凭据、Webhook 或已跟踪 `.env`。
 
 ## 6. 构建与测试
@@ -120,7 +128,7 @@ PyPI 发布文件列表确认 `onnxruntime@1.31.1` 有 CPython 3.14 / macOS ARM6
 - Windows `build.ps1` 及其打包前检查已运行成功：媒体预检通过、Python 单测 4 项通过、Node 安全测试 7 项通过，PyInstaller 与 .NET WebView2 宿主构建成功。首轮预检发现 `core/preflight_media.py` 使用 `os.name` 但缺少 `import os`，已修复后重跑通过。
 - 本次成功构建生成的是 Windows 应用目录，不是最终 Release 安装包/便携包；配套 ZIP/DMG、SHA-256 和最终制品扫描要等 Mac 版构建验证后再制作。
 - 打包日志出现可选 ONNX quantization/TensorRT DLL 缺失提示；代码没有调用 `onnxruntime.quantization` 或 TensorRT API。这些不是当前已确认的运行时漏洞。
-- **macOS 构建/运行未完成。** 前两次 Apple Silicon CI 分别因 `time@0.3.28` / E0282、依赖树检查缺少 feature 参数失败。第三次 run `46181195597` 的 Rust 构建和 Shotcut 校验通过，但缺失许可证路径阻断后续测试与打包；已修正脚本，尚待重跑。前三次均未生成工件，修复后还须验证 WKWebView、Keychain Helper、依赖和媒体处理功能。
+- **macOS 构建/运行尚未完成。** 前三次 Apple Silicon CI 的 Rust 依赖、feature 检查和许可证路径问题已修复。第四次 run `46182144162` 完成 Rust 构建、Shotcut 校验和 Python 测试，但两项 Node 安全测试因 macOS 路径别名失败；代码与测试已修复，本地 Node 安全测试 7 项通过，需等待下一次 Apple Silicon CI。即使构建工件生成，还须验证 WKWebView、Keychain Helper、依赖和媒体处理功能。
 
 ## 7. 剩余风险与后续建议
 

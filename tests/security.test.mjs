@@ -94,7 +94,7 @@ test("uploaded raster names cannot escape their registered directory", () => {
     const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64");
     assert.throws(() => writeRaster({ directory: raster, name: "../outside.png", dataUrl: `data:image/png;base64,${signature}` }, directories));
     const destination = writeRaster({ directory: raster, name: "caption-1.png", dataUrl: `data:image/png;base64,${signature}` }, directories);
-    assert.equal(path.dirname(destination), raster);
+    assert.equal(fs.realpathSync(path.dirname(destination)), fs.realpathSync(raster));
     assert.equal(fs.readFileSync(destination).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

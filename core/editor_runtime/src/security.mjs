@@ -62,7 +62,16 @@ export function sanitizeUploadName(value) {
 
 export function assertNotSecret(file, supportRoot) {
   const target = fs.realpathSync(file).toLowerCase();
-  const secrets = path.resolve(supportRoot, 'secrets').toLowerCase();
+  const canonicalSupportRoot = fs.realpathSync(supportRoot);
+  const secretsPath = path.join(canonicalSupportRoot, 'secrets');
+  let canonicalSecrets;
+  try {
+    canonicalSecrets = fs.realpathSync(secretsPath).toLowerCase();
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+    throw error;
+  }
+  const secrets = canonicalSecrets;
   if (target === secrets || target.startsWith(secrets + path.sep)) throw new Error('凭证目录不能作为素材访问。');
 }
 
