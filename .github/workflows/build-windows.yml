@@ -1,0 +1,67 @@
+name: Build Windows x64
+
+on:
+  push:
+    branches:
+      - codex/update-current-version-20261129
+    paths-ignore:
+      - README.md
+      - docs/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.14.10
+
+      - name: Build and package Windows app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the Python build environment.' }
+          $Python = Join-Path $PWD '.venv\Scripts\python.exe'
+          & $Python -m pip install --disable-pip-version-check -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows build dependencies.' }
+
+          & .\build.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The Windows application build failed.' }
+
+          $TimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('New Zealand Standard Time')
+          $CommitTimeText = (& git show -s --format=%cI HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or !$CommitTimeText) { throw 'Could not read the source commit timestamp.' }
+          $CommitTime = [DateTimeOffset]::Parse($CommitTimeText, [Globalization.CultureInfo]::InvariantCulture)
+          $Timestamp = [TimeZoneInfo]::ConvertTime($CommitTime, $TimeZone).ToString('yyyyMMdd-HHmmss')
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "PACKAGE_TIMESTAMP=$Timestamp" -Encoding utf8
+          & .\scripts\create-installer-package.ps1 -Timestamp $Timestamp
+          if ($LASTEXITCODE -ne 0) { throw 'The Windows installer archive failed validation.' }
+          & .\scripts\create-portable-release.ps1 -Timestamp $Timestamp
+          if ($LASTEXITCODE -ne 0) { throw 'The Windows portable archive failed validation.' }
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clipassistant-windows-x64-${{ github.sha }}
+          path: |
+            release/archives/ClipAssistant-installer-${{ env.PACKAGE_TIMESTAMP }}.zip
+            release/archives/ClipAssistant-installer-${{ env.PACKAGE_TIMESTAMP }}.zip.sha256
+            release/archives/ClipAssistant-portable-${{ env.PACKAGE_TIMESTAMP }}.zip
+            release/archives/ClipAssistant-portable-${{ env.PACKAGE_TIMESTAMP }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

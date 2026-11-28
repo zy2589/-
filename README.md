@@ -1,6 +1,8 @@
 # 剪辑助手
 
-Windows 桌面剪辑助手，包含**视频下载与降噪、时间线剪辑、CC 语音识别、视频抠图**四项核心功能，并提供工程首页和本地数据维护入口。CC 语音识别默认使用 Deepgram Nova-3，也可选择 Gemini、Groq Whisper 或本地 Whisper。
+Windows x64 与 macOS Apple Silicon 桌面剪辑助手，包含**视频下载与降噪、时间线剪辑、CC 语音识别、视频抠图**四项核心功能，并提供工程首页和本地数据维护入口。CC 语音识别默认使用 Deepgram Nova-3，也可选择 Gemini、Groq Whisper 或本地 Whisper。
+
+macOS 版由 GitHub Actions 在 Apple Silicon runner 构建，并通过自动化测试和打包检查；WKWebView、Keychain、拖放与导出流程尚未在真实 Mac 上逐项人工验收，详见本次安全审核报告。
 
 ## 版权与使用范围
 
@@ -16,33 +18,41 @@ Windows 桌面剪辑助手，包含**视频下载与降噪、时间线剪辑、C
 
 ## 账号和 API 凭证
 
-从软件设置中保存的 Gemini、Vertex、Groq、Deepgram API 密钥，以及 Vertex 服务账号 JSON，使用 Windows DPAPI 按**当前 Windows 用户**加密后保存。应用设置中的模型、服务商、项目编号等普通配置保存在 JSON 文件中，不属于凭证加密范围。通过系统环境变量提供的 API 密钥由 Windows 环境配置管理，软件不会再次加密。
+从软件设置中保存的 Gemini、Vertex、Groq、Deepgram API 密钥，以及 Vertex 服务账号 JSON，在 Windows 上使用 DPAPI 按**当前 Windows 用户**加密保存，在 macOS 上使用 Apple Keychain 保存。应用设置中的模型、服务商、项目编号等普通配置保存在 JSON 文件中，不属于凭证加密范围。通过系统环境变量提供的 API 密钥由系统环境配置管理，软件不会再次加密。
 
 DPAPI 凭证与当前 Windows 用户配置关联。迁移到其他 Windows 用户或电脑时，原凭证通常无法直接解密，需要在新环境重新配置。Antigravity 登录由外部 `agy` 工具管理；本应用保存工具路径，登录凭证由该工具处理。
 
 ## 数据位置
 
-- 安装目录：`%LOCALAPPDATA%\Programs\剪辑助手`
-- 工程、应用设置、运行配置和凭证：`文档\ChatGPT\剪辑助手\用户数据`。工程首页可选择永久删除全部工程；缓存和旧包清理不会删除设置、凭据或原始下载视频。
+- Windows 安装目录：`%LOCALAPPDATA%\Programs\剪辑助手`
+- Windows 工程、应用设置、运行配置和凭证：`文档\ChatGPT\剪辑助手\用户数据`
+- macOS 工程、应用设置和运行配置：`~/Library/Application Support/剪辑助手/用户数据`；API 凭证保存在 Apple Keychain。
+- 工程首页可选择永久删除全部工程；缓存和旧包清理不会删除设置、凭据或原始下载视频。
 - 下载和导出文件：保存在软件中选择的目标目录
 
 安装、运行和构建使用本项目自带的应用组件与用户选择的媒体文件，不读取、复制或迁移其他剪辑软件的工程或程序数据。请保留本软件自己的“用户数据”目录；只在确认不再需要工程时，才在清理面板中勾选永久删除工程。
 
 ## 安装、运行与构建
 
-- 安装：运行 `安装剪辑助手.bat`。
+- Windows 安装：运行 `安装剪辑助手.bat`；也可解压便携包并运行 `启动剪辑助手.bat`。
+- macOS 安装：下载 Apple Silicon 的 DMG 或 ZIP，将“剪辑助手.app”拖入“应用程序”。本次 macOS 包未完成 Apple 公证，Gatekeeper 可能限制启动；若系统阻止，请先查看安全审核报告并确认是否继续使用。
 - 在本项目工作区直接运行：先运行 `build.ps1`，再运行 `运行剪辑助手.bat`。源码模式会使用构建脚本生成并校验过的 `.build\package-resources`；如果还没有构建资源，则回退到 `resources` 中的开发资源。
-- 构建：运行 `build.ps1`，输出到 `release\剪辑助手`。构建环境需使用 Python 3.14.10 或更新版本；首次创建 `.venv` 时优先使用 `%LOCALAPPDATA%\ClipAssistant\toolchains\python31410\python.exe`，该工具链不存在时检查系统 `py -3.14`。首次构建会从 Gyan 下载 FFmpeg 9.0.2 并按固定 SHA-256 校验，缓存到项目 `.build`。安装位置为 `%LOCALAPPDATA%\Programs\剪辑助手`，并创建开始菜单快捷方式。
+- Windows 构建：运行 `build.ps1`，输出到 `release\剪辑助手`。构建环境需使用 Python 3.14.10 或更新版本；首次创建 `.venv` 时优先使用 `%LOCALAPPDATA%\ClipAssistant\toolchains\python31410\python.exe`，该工具链不存在时检查系统 `py -3.14`。首次构建会从 Gyan 下载 FFmpeg 9.0.2 并按固定 SHA-256 校验，缓存到项目 `.build`。
+- macOS Apple Silicon 构建由 `.github/workflows/build-macos.yml` 在 GitHub Actions runner 上执行；Windows 构建由 `.github/workflows/build-windows.yml` 执行。
 
 ## 最新版本
 
-当前发布版本：[`v20261125-000324`](https://github.com/zy2589/-/releases/tag/v20261125-000324)。
+当前发布版本：[`v20261129-094106`](https://github.com/zy2589/-/releases/tag/v20261129-094106)。
 
-- 安装包：[ClipAssistant-installer-20261125-000324.zip](https://github.com/zy2589/-/releases/download/v20261125-000324/ClipAssistant-installer-20261125-000324.zip)
-- 安装包校验：[ClipAssistant-installer-20261125-000324.zip.sha256](https://github.com/zy2589/-/releases/download/v20261125-000324/ClipAssistant-installer-20261125-000324.zip.sha256)
-- 便携包：[ClipAssistant-portable-20261125-000324.zip](https://github.com/zy2589/-/releases/download/v20261125-000324/ClipAssistant-portable-20261125-000324.zip)
-- 便携包校验：[ClipAssistant-portable-20261125-000324.zip.sha256](https://github.com/zy2589/-/releases/download/v20261125-000324/ClipAssistant-portable-20261125-000324.zip.sha256)
-- SHA-256 校验文件随两个压缩包一并提供；每个版本的变更和安全审核报告见 Release 页面。
+- Windows 安装包：[ClipAssistant-installer-20261129-094106.zip](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-installer-20261129-094106.zip)
+- Windows 安装包校验：[ClipAssistant-installer-20261129-094106.zip.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-installer-20261129-094106.zip.sha256)
+- Windows 便携包：[ClipAssistant-portable-20261129-094106.zip](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-portable-20261129-094106.zip)
+- Windows 便携包校验：[ClipAssistant-portable-20261129-094106.zip.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-portable-20261129-094106.zip.sha256)
+- macOS Apple Silicon DMG：[ClipAssistant-macos-20261129-094106.dmg](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.dmg)
+- macOS Apple Silicon DMG 校验：[ClipAssistant-macos-20261129-094106.dmg.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.dmg.sha256)
+- macOS Apple Silicon ZIP：[ClipAssistant-macos-20261129-094106.zip](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.zip)
+- macOS Apple Silicon ZIP 校验：[ClipAssistant-macos-20261129-094106.zip.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.zip.sha256)
+- 本版本的变更和安全审核报告见 [Release 页面](https://github.com/zy2589/-/releases/tag/v20261129-094106) 与 [本地报告](docs/security/reports/security-audit-20261129.md)。
 
 ## 本地构建记录
 

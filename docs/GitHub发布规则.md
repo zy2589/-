@@ -11,3 +11,5 @@
 
 - 2026-11-19 已发布 `v20261119-190141`，并清除其他 GitHub Releases 和远端版本标签；公开仓库、`master` 分支及 Git 提交历史保留。本地版本标签也已清理，仅保留 `v20261119-190141`。打包源码基线为 `a48b97faeaf46d8cd263fdde40e2be7e60244b3c`，Release 标签包含首页和版本说明提交 `26e75bd`；版本说明见 `docs/releases/剪辑助手-20261119-190141-版本说明.md`。
 - 后续版本以发布时的 `master` 提交为代码基线，重新构建安装包和便携包，并使用新的本地日期时间命名；上传前仍需用户明确授权。
+- 2026-11-25 本次版本为 `v20261125-205621`，代码基线 `ec526ec8d9aeff3b2e1a1496ed74a3d901f34d97`，来自分支 `codex/update-current-version-20261125`。本次按用户要求从新分支准备发布；`master` 仍停在 `cef4a243e5a5db2aff6e0da455a5bc6403e0b2e7`。版本说明和安全审核报告分别见 `docs/releases/剪辑助手-20261125-205621-版本说明.md` 与 `docs/security/剪辑助手安全审核报告-20261125-205621.md`。
+- 2026-11-29 已发布 `v20261129-094106`，源码构建基线为 `d771b8346724beede78fbb3ec302eb169b18d2ff`，来自分支 `codex/update-current-version-20261129`；Release 标签包含 README、安全审核报告和版本说明提交 `9b2614d9f16130f960ef72eeb2d7b0841fcbd26c`。附件包括 Windows x64 安装包/便携包和 macOS Apple Silicon ZIP/DMG，每个包均附 SHA-256。版本说明和安全审核报告分别见 `docs/releases/剪辑助手-20261129-094106-版本说明.md` 与 `docs/security/reports/security-audit-20261129.md`。

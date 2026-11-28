@@ -56,6 +56,26 @@ test("local editor RPC requires the loopback host, origin, and session token", (
     method: "POST",
     headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` },
   }, port, token).status, 403);
+  assert.equal(authorizeRequest({
+    url: "/rpc/ping",
+    method: "POST",
+    headers: {
+      host: `127.0.0.1:${port}`,
+      origin: `http://127.0.0.1:${port}`,
+      cookie: `clipassistant-session=${token}`,
+      "content-type": "application/json",
+    },
+  }, port, token).status, undefined);
+  assert.equal(authorizeRequest({
+    url: "/rpc/ping",
+    method: "POST",
+    headers: {
+      host: `127.0.0.1:${port}`,
+      origin: `http://127.0.0.1:${port}`,
+      cookie: `clipassistant-session=${token}; clipassistant-session=attacker`,
+      "content-type": "application/json",
+    },
+  }, port, token).status, 403);
 });
 
 test("request framing rejects conflicting or malformed lengths", () => {
@@ -74,7 +94,7 @@ test("uploaded raster names cannot escape their registered directory", () => {
     const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64");
     assert.throws(() => writeRaster({ directory: raster, name: "../outside.png", dataUrl: `data:image/png;base64,${signature}` }, directories));
     const destination = writeRaster({ directory: raster, name: "caption-1.png", dataUrl: `data:image/png;base64,${signature}` }, directories);
-    assert.equal(path.dirname(destination), raster);
+    assert.equal(fs.realpathSync(path.dirname(destination)), fs.realpathSync(raster));
     assert.equal(fs.readFileSync(destination).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

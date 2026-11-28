@@ -11,10 +11,10 @@ function Invoke-WorkspaceGit([string[]]$GitArguments) {
 }
 $Baseline = Join-Path $Root 'release\剪辑助手'
 $ProgramsInstallRoot = Join-Path $env:LOCALAPPDATA 'Programs\剪辑助手'
-$TimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('New Zealand Standard Time')
 $LocalTime = [DateTime]::ParseExact($Timestamp, 'yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
-$LocalTime = [TimeZoneInfo]::ConvertTime($LocalTime, $TimeZone)
-$Timestamp = $LocalTime.ToString('yyyyMMdd-HHmmss')
+$LocalTime = [DateTime]::SpecifyKind($LocalTime, [DateTimeKind]::Unspecified)
+$TimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('New Zealand Standard Time')
+$Created = [DateTimeOffset]::new($LocalTime, $TimeZone.GetUtcOffset($LocalTime))
 $Name = "ClipAssistant-portable-$Timestamp"
 $StagingParent = Join-Path $Root '可清理数据\打包暂存'
 $StagingRoot = Join-Path $StagingParent $Name
@@ -94,7 +94,7 @@ try {
 $Files = Get-ChildItem -LiteralPath $StagingRoot -Recurse -File
 $Manifest = [ordered]@{
     version = $Name
-    createdAtPacificAuckland = $LocalTime.ToString('yyyy-MM-dd HH:mm:ss zzz')
+    createdAtPacificAuckland = $Created.ToString('yyyy-MM-dd HH:mm:ss zzz')
     sourceCommit = $SourceCommit
     executableSha256 = $AppHash
     packagedFileCount = $Files.Count + 1
