@@ -33,8 +33,6 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          tzutil.exe /s 'New Zealand Standard Time'
-          if ($LASTEXITCODE -ne 0) { throw 'Could not set the package timestamp timezone.' }
 
           python -m venv .venv
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the Python build environment.' }
@@ -45,7 +43,11 @@ jobs:
           & .\build.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The Windows application build failed.' }
 
-          $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+          $TimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('New Zealand Standard Time')
+          $CommitTimeText = (& git show -s --format=%cI HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or !$CommitTimeText) { throw 'Could not read the source commit timestamp.' }
+          $CommitTime = [DateTimeOffset]::Parse($CommitTimeText, [Globalization.CultureInfo]::InvariantCulture)
+          $Timestamp = [TimeZoneInfo]::ConvertTime($CommitTime, $TimeZone).ToString('yyyyMMdd-HHmmss')
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "PACKAGE_TIMESTAMP=$Timestamp" -Encoding utf8
           & .\scripts\create-installer-package.ps1 -Timestamp $Timestamp
           if ($LASTEXITCODE -ne 0) { throw 'The Windows installer archive failed validation.' }

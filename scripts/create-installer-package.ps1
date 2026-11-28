@@ -77,7 +77,9 @@ try {
 } catch { }
 $Name = "ClipAssistant-installer-$Timestamp"
 $Created = [DateTime]::ParseExact($Timestamp, 'yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
-$Created = [TimeZoneInfo]::ConvertTime($Created, [TimeZoneInfo]::FindSystemTimeZoneById('New Zealand Standard Time'))
+$Created = [DateTime]::SpecifyKind($Created, [DateTimeKind]::Unspecified)
+$TimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('New Zealand Standard Time')
+$Created = [DateTimeOffset]::new($Created, $TimeZone.GetUtcOffset($Created))
 $Manifest = [ordered]@{
     version = $Name
     createdAtPacificAuckland = $Created.ToString('yyyy-MM-dd HH:mm:ss zzz')
