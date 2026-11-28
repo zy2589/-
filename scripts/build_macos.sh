@@ -59,6 +59,20 @@ if [[ "$(git -C "$DFN_SOURCE" rev-parse HEAD)" != "$DEEPFILTERNET_COMMIT" ]]; th
   echo "DeepFilterNet source revision does not match the pinned commit." >&2
   exit 1
 fi
+# The pinned upstream Cargo.lock has time 0.3.28, which fails type inference
+# with the current Rust compiler. time 0.3.36+ fixes that build issue, while
+# 0.3.47+ fixes the RFC 2822 parser stack-exhaustion advisory. Use 0.3.49,
+# the first non-yanked follow-up after 0.3.48 was yanked for a compiler bug.
+cargo update --manifest-path "$DFN_SOURCE/libDF/Cargo.toml" \
+  -p time --precise 0.3.49
+TIME_TREE="$(cargo tree --manifest-path "$DFN_SOURCE/libDF/Cargo.toml" \
+  -i time --prefix none)"
+printf '%s\n' "$TIME_TREE"
+TIME_VERSION="$(printf '%s\n' "$TIME_TREE" | sed -n '1{s/^time v//;p;}')"
+if [[ "$TIME_VERSION" != "0.3.49" ]]; then
+  echo "DeepFilterNet resolved time $TIME_VERSION instead of pinned 0.3.49." >&2
+  exit 1
+fi
 cargo build --locked --release --manifest-path "$DFN_SOURCE/libDF/Cargo.toml" \
   --bin deep-filter --features bin,tract,wav-utils,transforms
 DEEP_FILTER="$DFN_SOURCE/target/release/deep-filter"
