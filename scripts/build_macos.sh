@@ -66,7 +66,7 @@ fi
 cargo update --manifest-path "$DFN_SOURCE/libDF/Cargo.toml" \
   -p time --precise 0.3.49
 TIME_TREE="$(cargo tree --manifest-path "$DFN_SOURCE/libDF/Cargo.toml" \
-  -i time --prefix none)"
+  --features bin,tract,wav-utils,transforms --locked -i time --prefix none)"
 printf '%s\n' "$TIME_TREE"
 TIME_VERSION="$(printf '%s\n' "$TIME_TREE" | sed -n '1{s/^time v//;p;}')"
 if [[ "$TIME_VERSION" != "0.3.49" ]]; then
