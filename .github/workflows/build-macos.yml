@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - codex/update-current-version-20261129
+    paths-ignore:
+      - README.md
+      - docs/**
   workflow_dispatch:
 
 permissions:

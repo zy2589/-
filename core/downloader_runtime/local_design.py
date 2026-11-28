@@ -4,6 +4,7 @@ import json
 import copy
 import difflib
 from datetime import datetime
+import os
 import re
 import unicodedata
 import sys
@@ -16,7 +17,12 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk, ImageFilter
 from desktop_ui import PALETTES, apply_appearance, bind_scale_wheel
 
 ORANGE = '#e15f35'
-FONT_DIR = Path('C:/Windows/Fonts')
+if sys.platform == 'win32':
+    FONT_DIR = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts'
+elif sys.platform == 'darwin':
+    FONT_DIR = Path('/System/Library/Fonts')
+else:
+    FONT_DIR = Path('/usr/share/fonts')
 AUTO_TITLE_SINGLE_LINE_MAX_WIDTH = 650
 AUTO_TITLE_MAX_WIDTH = 900
 
@@ -25,19 +31,34 @@ def spacing_value(value):
     return 1.2 if str(value) in ('自动','auto') else float(value)
 
 
+@lru_cache(maxsize=1)
 def system_fonts():
-    import winreg
     result={}
-    for hive,subkey in [(winreg.HKEY_LOCAL_MACHINE,r'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts'),(winreg.HKEY_CURRENT_USER,r'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts')]:
-        try:
-            with winreg.OpenKey(hive,subkey) as key:
-                for index in range(winreg.QueryInfoKey(key)[1]):
-                    name,value,_=winreg.EnumValue(key,index)
-                    path=Path(value)
-                    if not path.is_absolute():path=FONT_DIR/path
+    if sys.platform == 'win32':
+        import winreg
+        for hive,subkey in [(winreg.HKEY_LOCAL_MACHINE,r'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts'),(winreg.HKEY_CURRENT_USER,r'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts')]:
+            try:
+                with winreg.OpenKey(hive,subkey) as key:
+                    for index in range(winreg.QueryInfoKey(key)[1]):
+                        name,value,_=winreg.EnumValue(key,index)
+                        path=Path(value)
+                        if not path.is_absolute():path=FONT_DIR/path
+                        if path.is_file() and path.suffix.lower() in ('.ttf','.otf','.ttc'):
+                            result[name.removesuffix(' (TrueType)')]=str(path)
+            except OSError:pass
+    else:
+        if sys.platform == 'darwin':
+            roots=(Path('/System/Library/Fonts'),Path('/Library/Fonts'),Path.home()/'Library'/'Fonts')
+        else:
+            roots=(Path('/usr/share/fonts'),Path('/usr/local/share/fonts'),Path.home()/'.fonts',Path.home()/'.local'/'share'/'fonts')
+        for root in roots:
+            try:
+                for path in root.rglob('*'):
                     if path.is_file() and path.suffix.lower() in ('.ttf','.otf','.ttc'):
-                        result[name.removesuffix(' (TrueType)')]=str(path)
-        except OSError:pass
+                        name=re.sub(r'[-_]+',' ',path.stem).strip()
+                        result.setdefault(name,str(path))
+            except OSError:
+                pass
     bundled=Path(__file__).resolve().parent/'fonts'
     anton=bundled/'Anton-Regular.ttf'
     if anton.is_file():result['Anton']=str(anton)
@@ -201,7 +222,21 @@ def font_variant(path,bold):
 
 
 def font(size, bold=True, path=None, sans=False):
-    target = Path(path) if path else FONT_DIR / ('arialbd.ttf' if sans and bold else 'arial.ttf' if sans else 'timesbd.ttf' if bold else 'times.ttf')
+    if path:
+        target = Path(path)
+    elif sys.platform == 'win32':
+        target = FONT_DIR / ('arialbd.ttf' if sans and bold else 'arial.ttf' if sans else 'timesbd.ttf' if bold else 'times.ttf')
+    else:
+        choices=system_fonts()
+        preferred=(
+            ('Arial Bold','Arial','Helvetica Neue Bold','Helvetica Neue','Helvetica','Anton') if sans and bold else
+            ('Arial','Helvetica Neue','Helvetica','Arial Bold','Helvetica Neue Bold','Anton') if sans else
+            ('Times New Roman Bold','Times Bold','Times New Roman','Times','EB Garamond Bold','EB Garamond') if bold else
+            ('Times New Roman','Times','EB Garamond','Times New Roman Bold','Times Bold','EB Garamond Bold')
+        )
+        target=next((Path(choices[name]) for name in preferred if name in choices and Path(choices[name]).is_file()),None)
+        if target is None:
+            raise OSError('No supported system or bundled font is available.')
     if path and not target.is_file():
         bundled = Path(__file__).resolve().parent / 'fonts'
         fallback = bundled / target.name
