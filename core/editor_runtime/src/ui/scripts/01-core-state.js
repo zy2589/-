@@ -1,6 +1,46 @@
 
       const $ = (id) => document.getElementById(id);
       const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+      window.showAppDialog = (title, message, options = {}) => new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'app-message-dialog';
+        const heading = document.createElement('h2');
+        heading.textContent = String(title || '提示');
+        const text = document.createElement('p');
+        text.textContent = String(message || '');
+        const actions = document.createElement('div');
+        actions.className = 'dialogactions';
+        const finish = (value) => {
+          if (dialog.open) dialog.close();
+          dialog.remove();
+          resolve(value);
+        };
+        if (options.confirm) {
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.className = 'btn';
+          cancel.textContent = options.cancelText || '取消';
+          cancel.onclick = () => finish(false);
+          actions.append(cancel);
+        }
+        const accept = document.createElement('button');
+        accept.type = 'button';
+        accept.className = 'btn primary';
+        accept.textContent = options.confirmText || '确定';
+        accept.onclick = () => finish(options.confirm ? true : undefined);
+        actions.append(accept);
+        dialog.append(heading, text, actions);
+        dialog.addEventListener('cancel', (event) => {
+          event.preventDefault();
+          finish(false);
+        }, { once: true });
+        dialog.addEventListener('close', () => {
+          if (dialog.isConnected) dialog.remove();
+        }, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+        (options.confirm ? actions.querySelector('.btn:not(.primary)') : accept)?.focus();
+      });
       document.addEventListener("error", (event) => {
         const image = event.target;
         if (!(image instanceof HTMLImageElement)) return;
@@ -313,6 +353,9 @@
           highlight: "#fff275",
           highlightStyle: "text",
           highlightEnabled: true,
+          activeTextColor: "#ffffff",
+          wordBox: false,
+          wordBoxRadius: 6,
           highlightBlockWidth: 5,
           highlightBlockHeight: 3,
           highlightBlockScale: 1,
@@ -452,8 +495,11 @@
           glow: Number(style?.glow ?? captionStyleDefaults.glow),
           glowColor: style?.glowColor || style?.color || captionStyleDefaults.glowColor,
           backgroundEnabled: !!style?.backgroundEnabled,
-          highlightStyle: style?.highlightStyle === "block" ? "block" : "text",
+          highlightStyle: style?.highlightStyle === "block" || style?.wordBox === true || style?.animation === "word-pill" ? "block" : "text",
           highlightEnabled: style?.highlightEnabled !== false,
+          activeTextColor: style?.activeTextColor || "#ffffff",
+          wordBox: style?.wordBox === true,
+          wordBoxRadius: clamp(Number(style?.wordBoxRadius ?? captionStyleDefaults.wordBoxRadius), 0, 80),
           highlightBlockWidth: clamp(Number(style?.highlightBlockWidth ?? captionStyleDefaults.highlightBlockWidth), 0, 80),
           highlightBlockHeight: clamp(Number(style?.highlightBlockHeight ?? captionStyleDefaults.highlightBlockHeight), 0, 80),
           highlightBlockScale: clamp(Number(style?.highlightBlockScale ?? captionStyleDefaults.highlightBlockScale), 0.5, 2.5),
@@ -857,6 +903,16 @@
         { name: "Kapwing · 逐词显现", category: "Kapwing 动态", style: { fontFamily: "Microsoft YaHei", fontSize: 56, fontWeight: 800, color: "#ffffff", highlightEnabled: false, stroke: 4, strokeColor: "#111111", shadow: 2, shadowColor: "#000000", shadowOpacity: .75, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "typewriter", animationDuration: .24 } },
         { name: "Kapwing · 紫粉聚焦", category: "Kapwing 动态", style: { fontFamily: "Impact", fontSize: 66, fontWeight: 900, color: "#ee7ddb", highlight: "#ff8de6", highlightEnabled: true, stroke: 3, strokeColor: "#241127", shadow: 4, shadowColor: "#6e2867", shadowOpacity: .72, shadowBlur: 7, shadowDistance: 2, backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
         { name: "Kapwing · 极简淡入", category: "Kapwing 动态", style: { fontFamily: "Helvetica", fontSize: 52, fontWeight: 700, color: "#ffffff", highlightEnabled: false, stroke: 0, shadow: 4, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 7, shadowDistance: 3, backgroundEnabled: true, background: "#101318", backgroundOpacity: .62, backgroundMode: "line", backgroundWidth: 18, backgroundHeight: 8, radius: 7, animation: "fade", animationDuration: .32 } },
+        { name: "Opus 灵感 · 粉彩泡泡", category: "Opus 灵感", style: { fontFamily: "Comic Sans MS", fontSize: 58, fontWeight: 900, color: "#fff1fb", highlight: "#ff79c8", highlightEnabled: true, stroke: 5, strokeColor: "#713c6c", shadow: 4, shadowColor: "#f05cad", shadowOpacity: .78, shadowBlur: 8, shadowDistance: 2, glow: 3, glowColor: "#ff83d2", backgroundEnabled: true, background: "#4b2947", backgroundOpacity: .72, backgroundMode: "block", backgroundWidth: 24, backgroundHeight: 13, radius: 22, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus 灵感 · 玫粉斜体", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 58, fontWeight: 900, fontItalic: true, color: "#fff7fc", highlight: "#ff58ab", highlightEnabled: true, stroke: 3, strokeColor: "#34152c", shadow: 4, shadowColor: "#fb4ba6", shadowOpacity: .8, shadowBlur: 9, shadowDistance: 2, glow: 4, glowColor: "#ff69b7", backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
+        { name: "Opus 灵感 · 青色打字机", category: "Opus 灵感", style: { fontFamily: "Courier New", fontSize: 52, fontWeight: 700, color: "#ecfbff", highlight: "#2edcf2", highlightEnabled: true, stroke: 1, strokeColor: "#0b242c", shadow: 3, shadowColor: "#001116", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 2, letterSpacing: 1.2, backgroundEnabled: true, background: "#0c2831", backgroundOpacity: .84, backgroundMode: "line", backgroundWidth: 20, backgroundHeight: 9, radius: 6, animation: "typewriter", animationDuration: .24 } },
+        { name: "Opus 灵感 · 荧光描边", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, color: "#f4fff8", highlight: "#66ff8b", highlightEnabled: true, stroke: 3, strokeColor: "#0a2112", shadow: 6, shadowColor: "#4dff82", shadowOpacity: .92, shadowBlur: 12, shadowDistance: 1, glow: 9, glowColor: "#48ff7b", backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
+        { name: "Opus · Auto Caption", category: "Opus 灵感", style: { fontFamily: "Helvetica", fontSize: 54, fontWeight: 800, captionLines: 1, color: "#ffffff", highlight: "#ffd73c", highlightEnabled: true, stroke: 4, strokeColor: "#111318", shadow: 2, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "karaoke" } },
+        { name: "Opus · Pod P", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 52, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ff42d7", highlightStyle: "text", highlightEnabled: true, activeTextColor: "#ffffff", stroke: 0, shadow: 2, shadowColor: "#000000", shadowOpacity: .72, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, wordBox: false, animation: "karaoke" } },
+        { name: "Opus · Multi-line White", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 48, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, stroke: 1, strokeColor: "#111111", shadow: 3, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Multi-line Pink", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 50, fontWeight: 800, captionLines: 2, color: "#ff8bc8", highlight: "#ffd4e9", highlightEnabled: true, stroke: 2, strokeColor: "#35142a", shadow: 3, shadowColor: "#220b1a", shadowOpacity: .82, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Yellow Hook", category: "Opus 灵感", style: { fontFamily: "Impact", fontSize: 64, fontWeight: 900, captionLines: 1, textCase: "upper", color: "#ffdc37", highlight: "#ffffff", highlightEnabled: true, stroke: 6, strokeColor: "#101010", shadow: 4, shadowColor: "#000000", shadowOpacity: .9, shadowBlur: 3, shadowDistance: 4, backgroundEnabled: false, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus · White Outline", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 58, fontWeight: 900, captionLines: 1, color: "#ffffff", highlight: "#ffc653", highlightEnabled: true, stroke: 6, strokeColor: "#111111", shadow: 4, shadowColor: "#000000", shadowOpacity: .88, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
         {
           name: "粗体黑边高亮",
           category: "主流爆款",
@@ -1067,6 +1123,45 @@
         { name: "参考字幕 · 活动亮黄重点", category: "参考视频效果", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, textCase: "upper", color: "#ffffff", highlight: "#ffe52b", highlightEnabled: true, highlightScale: 1.14, keywordMode: true, stroke: 4, strokeColor: "#080808", shadow: 0, backgroundEnabled: false, animation: "fade", captionYRatio: 0.29, captionLines: 2 } },
         { name: "参考字幕 · 祷告白字轻影", category: "参考视频效果", style: { fontFamily: "Arial", fontSize: 52, fontWeight: 600, textCase: "none", color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, highlightScale: 1, stroke: 0, strokeColor: "#000000", shadow: 2, shadowColor: "#000000", shadowOpacity: .64, shadowBlur: 4, shadowDistance: 2, backgroundEnabled: false, animation: "fade", captionYRatio: 0.82, captionLines: 2 } },
       ];
+      // Add the screenshot-derived Opus and Descript catalogue while removing
+      // only built-in duplicates. User-saved custom presets are stored separately.
+      const screenshotPresets = window.ClipAssistantCaptionEffects?.screenshotCaptionPresets || [];
+      const normalizePresetName = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9\p{L}]+/gu, "");
+      const presetVisualKey = (style = {}) => JSON.stringify([
+        String(style.fontFamily || "Arial").toLowerCase().replace(/[\s_-]+/g, ""),
+        Number(style.fontWeight || 700), !!style.fontItalic, style.textCase || "none",
+        String(style.color || "#ffffff").toLowerCase(), String(style.highlight || "#ffe14c").toLowerCase(),
+        Number(style.stroke || 0), String(style.strokeColor || "#000000").toLowerCase(),
+        style.animation || "karaoke", !!style.backgroundEnabled,
+        style.backgroundEnabled ? String(style.background || "").toLowerCase() : "",
+        !!(style.wordBox || style.highlightStyle === "block" || style.animation === "word-pill"),
+        String(style.activeTextColor || "#ffffff").toLowerCase(), Number(style.wordBoxRadius ?? 6),
+      ]);
+      const presetNames = new Set(presets.map((preset) => normalizePresetName(preset.name)));
+      const presetVisualKeys = new Set(presets.map((preset) => presetVisualKey(preset.style)));
+      for (const sourcePreset of screenshotPresets) {
+        if (!sourcePreset?.name || !sourcePreset.style) continue;
+        if (sourcePreset.name === "没有字幕") continue;
+        const nameKey = normalizePresetName(sourcePreset.name);
+        if (presetNames.has(nameKey)) continue;
+        let style = { ...sourcePreset.style };
+        if (sourcePreset.name === "Pod P") {
+          // Pod P is white lettering with a recolorable active word, without a line plate.
+          style = { ...style, fontFamily: "Arial", fontSize: 52, fontWeight: 700,
+            color: "#ffffff", highlight: "#ff42d7", highlightStyle: "text", wordBox: false,
+            activeTextColor: "#ffffff", textCase: "none", animation: "karaoke", backgroundEnabled: false, stroke: 0 };
+        }
+        const visualKey = presetVisualKey(style);
+        if (presetVisualKeys.has(visualKey)) continue;
+        const isOpus = String(sourcePreset.category || "").startsWith("Opus");
+        presets.push({
+          name: sourcePreset.name,
+          category: isOpus ? "Opus 灵感" : "Descript 灵感",
+          style: { ...style, highlightStyle: style.highlightStyle || (style.wordBox ? "block" : "text") },
+        });
+        presetNames.add(nameKey);
+        presetVisualKeys.add(visualKey);
+      }
       presets.sort((left, right) => Number(right.category === "参考视频效果") - Number(left.category === "参考视频效果"));
       const captionAnimations = [
         ["卡拉OK高亮", "karaoke"],
@@ -1339,6 +1434,7 @@
       }
       let projectSessionRevision = 0;
       function resetEditorState() {
+        unloadEditorMedia();
         projectSessionRevision += 1;
         Object.assign(state, {
           video: null,

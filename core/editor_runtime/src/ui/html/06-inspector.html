@@ -187,8 +187,12 @@
                         type="color"
                         value="#000000"
                     /></label>
-                    <label><span class="small">朗读高亮颜色</span><input class="input colorinput" id="highlightColor" type="color" value="#ffd21f" /></label>
+                    <label><span class="small">当前词字色 / 色块底色</span><input class="input colorinput" id="highlightColor" type="color" value="#ffd21f" /></label>
                     <label class="switch"><span>朗读高亮</span><input id="highlightEnabled" type="checkbox" checked /></label>
+                  </div>
+                  <div class="twocol field">
+                    <label><span class="small">当前词呈现</span><select class="input" id="highlightPresentation"><option value="text">只改当前词字色</option><option value="block">当前词独立色块</option></select></label>
+                    <label><span class="small">色块中文字颜色</span><input class="input colorinput" id="activeTextColor" type="color" value="#ffffff" /></label>
                   </div>
                   <div class="field">
                     <label><span class="small">字幕滚动</span>

@@ -2004,6 +2004,8 @@ function scaleTimelineClipGeometry(ratio) {
         "fontColor",
         "highlightColor",
         "highlightEnabled",
+        "highlightPresentation",
+        "activeTextColor",
         "strokeColor",
         "stroke",
         "shadowColor",
@@ -2039,6 +2041,10 @@ function scaleTimelineClipGeometry(ratio) {
           s.highlight = $("highlightColor").value;
           s.highlightColor = $("highlightColor").value;
           s.highlightEnabled = $("highlightEnabled").checked;
+          s.highlightStyle = $("highlightPresentation").value === "block" ? "block" : "text";
+          s.wordBox = s.highlightStyle === "block";
+          if (s.highlightStyle === "text" && s.animation === "word-pill") s.animation = "karaoke";
+          s.activeTextColor = $("activeTextColor").value || "#ffffff";
           s.strokeColor = $("strokeColor").value;
           s.stroke = Number($("stroke").value);
           s.shadowColor = $("shadowColor").value;
@@ -2343,17 +2349,21 @@ function scaleTimelineClipGeometry(ratio) {
           e.stopPropagation();
           const customIdx = Number(delBtn.dataset.delPreset);
           const target = customPresets[customIdx];
-          if (target && confirm(`确定要永久删除自定义模板「${target.name}」吗？`)) {
-            nativeCall("deleteCaptionPreset", { id: target.id })
-              .then(() => {
-                customPresets.splice(customIdx, 1);
-                try {
-                  localStorage.setItem("clipassistant_custom_caption_presets", JSON.stringify(customPresets));
-                } catch (err) {}
-                renderPresets();
-                toast("自定义模板已永久删除");
-              })
-              .catch((error) => toast(`删除失败：${error.message}`));
+          if (target) {
+            window.showAppDialog('删除字幕模板', `确定要永久删除自定义模板「${target.name}」吗？`, { confirm: true })
+              .then((confirmed) => {
+                if (!confirmed) return;
+                nativeCall("deleteCaptionPreset", { id: target.id })
+                  .then(() => {
+                    customPresets.splice(customIdx, 1);
+                    try {
+                      localStorage.setItem("clipassistant_custom_caption_presets", JSON.stringify(customPresets));
+                    } catch (err) {}
+                    renderPresets();
+                    toast("自定义模板已永久删除");
+                  })
+                  .catch((error) => toast(`删除失败：${error.message}`));
+              });
           }
           return;
         }

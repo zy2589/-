@@ -330,6 +330,10 @@ function stableWordAssEvents(caption, style, x, y, animation, boxWidth = 860) {
   if (!words.length) return [];
   const base = assOverrideColor(style.color || "#ffffff");
   const hi = assOverrideColor(style.highlight || "#ffd21f");
+  const activeText = assOverrideColor(style.activeTextColor || "#ffffff");
+  const wordBlock = style.highlightStyle === "block" || style.wordBox === true || animation === "word-pill";
+  const blockPadX = fontSize => Math.max(0, Number(style.highlightBlockWidth ?? 5)) * fontSize / 100;
+  const blockPadY = fontSize => Math.max(0, Number(style.highlightBlockHeight ?? 3)) * fontSize / 100;
   const stroke = assOverrideColor(style.strokeColor || "#000000");
   const highlightScale = Math.round(Math.max(1, Math.min(1.5, Number(style.highlightScale ?? 1))) * 100);
   const effectiveScale = Math.max(0.2, Number(caption.scale || 1));
@@ -344,20 +348,30 @@ function stableWordAssEvents(caption, style, x, y, animation, boxWidth = 860) {
   const left = x - totalWidth / 2;
   const separator = assWordSeparator(style, fontSize);
   if (style.keywordMode === true) {
+    const events = [];
     const content = words.map((word, index) => {
       const selected = style.highlightEnabled !== false && word.emphasis === true;
       const sizeTag = selected && highlightScale > 100
         ? `\\fscx${highlightScale}\\fscy${highlightScale}`
         : "\\fscx100\\fscy100";
-      const color = selected ? hi : base;
+      const color = selected ? (wordBlock ? activeText : hi) : base;
       const escaped = escapeAssText(word.display);
       const gap = word.breakAfter ? "\\N" : index < words.length - 1 ? separator : "";
+      if (selected && wordBlock) {
+        const before = wordWidths.slice(0, index).reduce((sum, width) => sum + width, 0) + gap * index;
+        const activeX = left + before + wordWidths[index] / 2;
+        events.push(vectorRectEvent(caption.start, caption.end, {
+          x: activeX,
+          y,
+          width: wordWidths[index] + blockPadX(fontSize) * 2,
+          height: fontSize + blockPadY(fontSize) * 2,
+        }, style.highlight || "#ffd21f", 1, 1, Number(style.wordBoxRadius ?? style.highlightBlockRadius ?? 4) * effectiveScale));
+      }
       return `{${sizeTag}\\1c${color}\\3c${stroke}\\bord${outline.toFixed(1)}\\u0}${escaped}${gap}`;
     }).join("");
     const typeTags = assTypographyTags(style, fontSize, letterSpacing);
     const strokeTags = assStrokeTags(style, effectiveScale);
     const drop = assDropShadow(style, effectiveScale);
-    const events = [];
     if (drop) {
       const shadowRun = words.map((word, index) => {
         const gap = word.breakAfter ? "\\N" : index < words.length - 1 ? separator : "";
@@ -386,8 +400,8 @@ function stableWordAssEvents(caption, style, x, y, animation, boxWidth = 860) {
       let styled;
       if (index !== activeIndex)
         styled = `{${sizeTag}\\1c${base}\\3c${stroke}\\bord${outline.toFixed(1)}\\u0}${escaped}`;
-      else if (animation === "word-pill")
-        styled = `{${sizeTag}\\1c&H000000&\\3c${stroke}\\bord${outline.toFixed(1)}\\u0}${escaped}`;
+      else if (wordBlock)
+        styled = `{${sizeTag}\\1c${activeText}\\3c${stroke}\\bord${outline.toFixed(1)}\\u0}${escaped}`;
       else if (animation === "underline")
         styled = `{${sizeTag}\\1c${hi}\\3c${stroke}\\bord${outline.toFixed(1)}\\u1}${escaped}`;
       else if (animation === "outline-active" || animation === "word-box" || animation === "word-ring")
@@ -398,15 +412,15 @@ function stableWordAssEvents(caption, style, x, y, animation, boxWidth = 860) {
       return `${styled}${gap}`;
     }).join("");
     const events = [];
-    if (animation === "word-pill") {
+    if (wordBlock) {
       const before = wordWidths.slice(0, activeIndex).reduce((sum, width) => sum + width, 0) + gap * activeIndex;
       const activeX = left + before + wordWidths[activeIndex] / 2;
       events.push(vectorRectEvent(start, end, {
         x: activeX,
         y,
-        width: wordWidths[activeIndex] + Math.max(10, fontSize * 0.22),
-        height: fontSize * 1.18,
-      }, style.highlight || "#ffd21f", 1, 1));
+        width: wordWidths[activeIndex] + blockPadX(fontSize) * 2,
+        height: fontSize + blockPadY(fontSize) * 2,
+      }, style.highlight || "#ffd21f", 1, 1, Number(style.wordBoxRadius ?? style.highlightBlockRadius ?? 4) * effectiveScale));
     }
     const typeTags = assTypographyTags(style, fontSize, letterSpacing);
     const strokeTags = assStrokeTags(style, effectiveScale);

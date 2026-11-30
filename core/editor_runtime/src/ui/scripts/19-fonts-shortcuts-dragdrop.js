@@ -831,14 +831,28 @@ function registerFontFace(font) {
         )
           $("exportModal").classList.remove("on");
       };
+      $("showExportProgress").onclick = showExportProgressPanel;
+      $("backgroundExport").onclick = () => $("exportModal").classList.remove("on");
+      document.addEventListener("pointerdown", (event) => {
+        const modal = $("exportModal");
+        if (!modal?.classList.contains("on") || !modal.classList.contains("background-mode")) return;
+        if (event.target.closest?.("#showExportProgress")) return;
+        if (modal.querySelector(".dialog")?.contains(event.target)) return;
+        modal.classList.remove("on");
+      }, true);
       $("cancelExport").onclick = async () => {
         if (state.exportJobId) {
           try {
             await nativeCall("cancelExport", state.exportJobId);
           } catch {}
           state.exportJobId = "";
+          state.exportBackend = "";
+          state.exportProjectId = "";
+          $("backgroundExport").hidden = true;
+          $("exportModal").classList.remove("background-mode");
           $("exportStatus").textContent = "已取消导出";
           $("cancelExport").textContent = "关闭";
+          updateExportProgressIndicator("导出已取消");
           return;
         }
         $("exportModal").classList.remove("on");

@@ -198,22 +198,31 @@ function captionTextLayout() {
             const selected = style.keywordMode === true
               ? highlightOn && word.emphasis === true
               : highlightOn && status === "active";
+            const wordBlock = style.highlightStyle === "block" || style.wordBox === true || animation === "word-pill";
             const color = selected ? active : fill;
             const wordScale = selected
               ? clamp(Number(style.highlightScale ?? 1), 1, 1.5)
               : 1;
         const scrollHighlight = scrolling && status === "active" && highlightOn;
-            if ((animation === "word-pill" && status === "active") || scrollHighlight) {
+            if ((selected && wordBlock) || scrollHighlight) {
               ctx.save();
               ctx.shadowColor = "transparent";
               ctx.fillStyle = scrollHighlight ? (style.scrollHighlightBackground || "#111111") : active;
+              const paddingX = layout.fontSize * clamp(Number(style.highlightBlockWidth ?? 5), 0, 80) / 100;
+              const paddingY = layout.fontSize * clamp(Number(style.highlightBlockHeight ?? 3), 0, 80) / 100;
+              const boxScale = clamp(Number(style.highlightBlockScale ?? 1), 0.5, 2.5);
+              const boxWidth = (word.width + paddingX * 2) * boxScale;
+              const boxHeight = (layout.fontSize + paddingY * 2) * boxScale;
+              const boxX = word.x + word.width / 2 - boxWidth / 2 + Number(style.highlightBlockX || 0) * scale;
+              const boxY = word.y + layout.fontSize / 2 - boxHeight / 2 + Number(style.highlightBlockY || 0) * scale;
+              const wordRadius = Number(style.wordBoxRadius ?? style.highlightBlockRadius ?? 4) * scale;
               fillCaptionRoundRect(
                 ctx,
-                word.x - layout.fontSize * 0.08,
-                word.y + layout.fontSize * 0.06,
-                word.width + layout.fontSize * 0.16,
-                layout.fontSize * 1.02,
-                layout.fontSize * 0.22,
+                boxX,
+                boxY,
+                boxWidth,
+                boxHeight,
+                Math.min(wordRadius, boxHeight / 2),
               );
               ctx.restore();
             }
@@ -234,7 +243,7 @@ function captionTextLayout() {
             ctx.fillStyle =
               scrollHighlight
                 ? (style.scrollHighlightText || "#ffffff")
-                : animation === "word-pill" && status === "active" ? "#101010" : color;
+                : selected && wordBlock ? (style.activeTextColor || "#ffffff") : color;
             ctx.fillText(word.display, word.x, word.y + baseline);
             ctx.restore();
           }
@@ -271,6 +280,16 @@ function captionTextLayout() {
             style.color,
             style.highlight,
             style.highlightEnabled,
+            style.highlightStyle,
+            style.activeTextColor,
+            style.wordBox,
+            style.wordBoxRadius,
+            style.highlightBlockWidth,
+            style.highlightBlockHeight,
+            style.highlightBlockScale,
+            style.highlightBlockX,
+            style.highlightBlockY,
+            style.highlightBlockRadius,
             style.highlightScale,
             style.keywordMode,
             style.stroke,

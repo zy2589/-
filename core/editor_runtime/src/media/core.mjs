@@ -282,6 +282,7 @@ export function encoderDisplayName(encoder = "") {
   if (/qsv/.test(encoder)) return "🚀 Intel QSV 显卡加速";
   if (/amf/.test(encoder)) return "🚀 AMD AMF 显卡加速";
   if (/videotoolbox/.test(encoder)) return "🚀 Apple 硬件加速";
+  if (encoder === "prores_ks") return "ProRes 4444（透明通道）";
   if (encoder === "copy") return "⚡ 原码流直出";
   if (encoder.startsWith("libx")) return "⚙️ CPU 软件编码";
   return encoder || "编码器";

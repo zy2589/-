@@ -745,12 +745,10 @@ export async function renderDeepFilterTrack(inputPath, strength = 0.8, outputPat
   const amount = Math.max(0, Math.min(1, Number.isFinite(parsedStrength) ? parsedStrength : 0.8));
   const attenDb = Math.round(10 + amount * 90);
   const expectedDuration = Math.max(0.04, Number(options.duration || probeMedia(inputPath).duration || 0));
-  // Match 降噪助手's startup context, then protect the opening before using
-  // only the denoised signal for the rest of the clip.
-  const startupProtection = Math.min(0.24, expectedDuration);
-  const startupFrames = Math.round(startupProtection * 48000);
-  const openingPassthrough = Math.min(0.8, expectedDuration);
-  const openingBlend = Math.min(0.12, Math.max(0, expectedDuration - openingPassthrough));
+  // Prime DeepFilterNet with a duplicate of the real opening, then discard
+  // that preroll so denoising starts at the first source sample.
+  const prerollSeconds = Math.min(0.24, expectedDuration);
+  const startupFrames = Math.round(prerollSeconds * 48000);
 
   const ffmpegArgs = ["-y", "-hide_banner", "-loglevel", "error"];
   if (options.time != null && options.duration != null) {
@@ -785,28 +783,20 @@ export async function renderDeepFilterTrack(inputPath, strength = 0.8, outputPat
       throw new Error("DeepFilterNet 输出文件缺失");
     }
 
-    const sourceTrim =
-      `[0:a]atrim=start=${startupProtection.toFixed(4)}:duration=${expectedDuration.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=out:st=${openingPassthrough.toFixed(4)}:d=${openingBlend.toFixed(4)}[original]`;
     const denoisedTrim =
-      `[1:a]apad,atrim=start=${startupProtection.toFixed(4)}:duration=${expectedDuration.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=in:st=${openingPassthrough.toFixed(4)}:d=${openingBlend.toFixed(4)}[denoised]`;
-    const outputFilter = openingBlend > 0
-      ? `${sourceTrim};${denoisedTrim};[original][denoised]amix=inputs=2:duration=longest:normalize=0,apad,atrim=duration=${expectedDuration.toFixed(4)},asetpts=PTS-STARTPTS[out]`
-      : `[0:a]atrim=start=${startupProtection.toFixed(4)}:duration=${expectedDuration.toFixed(4)},asetpts=PTS-STARTPTS[out]`;
+      `apad,atrim=start=${prerollSeconds.toFixed(4)}:duration=${expectedDuration.toFixed(4)},asetpts=PTS-STARTPTS`;
 
-    // Encode to target M4A, preserving the original signal at the very start.
+    // Encode the cropped denoised signal to target M4A.
     await run(mediaBinary("ffmpeg"), [
       "-y",
       "-hide_banner",
       "-loglevel",
       "error",
       "-i",
-      rawWav,
-      "-i",
       cleanedWavPath,
-      "-filter_complex",
-      outputFilter,
-      "-map",
-      "[out]",
+      "-af",
+      denoisedTrim,
+      "-vn",
       "-c:a",
       "aac",
       "-b:a",

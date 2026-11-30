@@ -335,7 +335,7 @@ try {
         'adjacentOverlayRollPair',
         'rollObjects',
         'const hasMainTimeline = mainClips().length > 0',
-        'if (hasMainTimeline && !mainSourcePath)',
+        'if (!captionOnly && hasMainTimeline && !mainSourcePath)',
         'nativeCall("assetAvailability", candidatePaths)',
         'spliceFreezeFrameRange',
         'spliceFreezeUntilRange',
@@ -383,7 +383,16 @@ try {
         'splicePipYRange',
         'function setTrackLabelDensity',
         '.tracklabel.track-compact',
-        'setTrackLabelDensity(trackHeightDrag.label, height)'
+        'setTrackLabelDensity(trackHeightDrag.label, height)',
+        'id="showExportProgress"',
+        'id="backgroundExport"',
+        'window.showAppDialog',
+        '.app-message-dialog::backdrop',
+        'function updateExportProgressIndicator(label, visible = true)',
+        'state.exportProjectId = state.projectId || ""',
+        'updateExportProgressIndicator(`导出 ${Math.round((status.progress || 0) * 100)}%`)',
+        'function resetEditorState() {',
+        'unloadEditorMedia();'
     )) {
         if (!$GeneratedUiText.Contains($RequiredUiToken)) {
             throw "生成后的剪辑页面缺少必要功能：$RequiredUiToken"

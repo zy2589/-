@@ -651,11 +651,11 @@
       .word.past {
         color: var(--past, inherit);
       }
-      .captionobject[data-animation="word-pill"] .word.active {
+      .captionobject[data-highlight-style="block"] .word.active {
         background: var(--active, #ffd21f);
-        color: #101010;
+        color: var(--active-text, #ffffff);
         padding: 0.08em 0.25em;
-        border-radius: 0.24em;
+        border-radius: var(--word-box-radius, 0.24em);
       }
       .captionobject[data-animation="word-pop"] .word.active {
         animation: wordPop 0.22s both;

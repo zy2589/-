@@ -91,6 +91,7 @@ class DarkPopupMenu:
         self._close_job = None
         self._open_job = None
         self._children = []
+        self._owner_destroy_bound = False
 
     def add_command(self, *, label, command):
         self.items.append(('command', label, command))
@@ -110,12 +111,19 @@ class DarkPopupMenu:
     def post(self):
         self._root_menu._close()
         self._root_menu = self
+        if not self._owner_destroy_bound:
+            self.root_widget.bind('<Destroy>', self._close_on_owner_destroy, add='+')
+            self._owner_destroy_bound = True
         self._windows = []
         x = self.owner.winfo_rootx()
         y = self.owner.winfo_rooty() + self.owner.winfo_height()
         self._show_at(x, y)
         self.popup.bind('<Escape>', lambda _event: self._root_menu._close())
         self.popup.focus_force()
+
+    def _close_on_owner_destroy(self, event):
+        if event.widget is self.root_widget:
+            self._root_menu._close()
 
     def _show_at(self, x, y, parent_row=None):
         root = self._root_menu
@@ -285,8 +293,11 @@ class DarkPopupMenu:
                 pass
             root._open_job = None
         for popup, _menu in reversed(root._windows):
-            if popup.winfo_exists():
-                popup.destroy()
+            try:
+                if popup.winfo_exists():
+                    popup.destroy()
+            except tk.TclError:
+                pass
         root._windows.clear()
         root.popup = None
 
@@ -324,6 +335,7 @@ def bind_scale_wheel(scale, step=1.0):
 
 def add_theme_menu(menu, variable, command):
     themes = tk.Menu(menu, tearoff=False)
+    style_menu(themes, PALETTES['深色'])
     for name in PALETTES:
         themes.add_radiobutton(label=name, variable=variable, value=name, command=command)
     menu.add_cascade(label='界面主题', menu=themes)
@@ -587,3 +599,228 @@ def apply_refresh_button_style(root, appearance='深色'):
                                                   ('active', colors['bg'])],
               foreground=[('disabled', colors['disabled']),
                           ('pressed', colors['fg']), ('active', colors['fg'])])
+
+
+def _dialog_parent(parent):
+    if parent is None:
+        parent = tk._default_root
+    try:
+        if parent is not None and parent.winfo_exists():
+            return parent.winfo_toplevel()
+    except tk.TclError:
+        pass
+    return tk._default_root
+
+
+def _dark_dialog(title, message, kind='info', choices=(('确定', 'ok'),), *,
+                 parent=None, detail='', default=None, entry_value=None, entry_show=''):
+    colors = PALETTES['深色']
+    owner = _dialog_parent(parent)
+    owns_root = owner is None
+    if owns_root:
+        owner = tk.Tk()
+        owner.withdraw()
+
+    result = [default if default is not None else choices[-1][1]]
+    window = tk.Toplevel(owner)
+    window.withdraw()
+    window.title(str(title or '剪辑助手'))
+    window.configure(background=colors['bg'])
+    window.resizable(False, False)
+    window.transient(owner)
+    body = tk.Frame(window, background=colors['bg'], padx=20, pady=18)
+    body.pack(fill='both', expand=True)
+
+    icon_colors = {'info': '#68a9a2', 'warning': '#d8b66b',
+                   'error': '#e06b75', 'question': '#82aef0'}
+    icon_text = {'info': 'i', 'warning': '!', 'error': '!', 'question': '?'}
+    icon = tk.Label(body, text=icon_text.get(kind, 'i'), width=2, height=1,
+                    background=icon_colors.get(kind, icon_colors['info']),
+                    foreground='#111213', font=('Microsoft YaHei UI', 13, 'bold'))
+    icon.pack(side='left', anchor='n', padx=(0, 14))
+    content = tk.Frame(body, background=colors['bg'])
+    content.pack(side='left', fill='both', expand=True)
+
+    def add_text(value, foreground, spacing=0):
+        value = str(value or '')
+        if len(value) > 560 or value.count('\n') > 8:
+            region = tk.Frame(content, background=colors['bg'])
+            text = tk.Text(region, width=68, height=10, wrap='word',
+                           background=colors['field'], foreground=foreground,
+                           insertbackground=colors['fg'], selectbackground=colors['select'],
+                           selectforeground='#ffffff', relief='flat', borderwidth=0,
+                           font=UI_FONT)
+            scrollbar = tk.Scrollbar(region, command=text.yview,
+                                     background=colors['button'], troughcolor=colors['bg'],
+                                     activebackground=colors['hover'], relief='flat', borderwidth=0)
+            text.configure(yscrollcommand=scrollbar.set)
+            text.insert('1.0', value)
+            text.configure(state='disabled')
+            text.pack(side='left', fill='both', expand=True)
+            scrollbar.pack(side='right', fill='y')
+            region.pack(fill='both', expand=True, pady=(spacing, 0))
+        else:
+            tk.Message(content, text=value, width=540, justify='left',
+                       background=colors['bg'], foreground=foreground,
+                       font=UI_FONT, borderwidth=0).pack(fill='x', anchor='w', pady=(spacing, 0))
+
+    add_text(message, colors['fg'])
+    if detail:
+        add_text(detail, colors['muted'], 8)
+
+    entry = None
+    if entry_value is not None:
+        entry = tk.Entry(content, background=colors['field'], foreground=colors['fg'],
+                         insertbackground=colors['fg'], selectbackground=colors['select'],
+                         selectforeground='#ffffff', relief='flat', borderwidth=0,
+                         highlightthickness=1, highlightbackground=colors['border'],
+                         highlightcolor=colors['select'], font=UI_FONT, show=entry_show)
+        entry.pack(fill='x', pady=(12, 0), ipady=5)
+        entry.insert(0, str(entry_value or ''))
+
+    closed = [False]
+
+    def finish(value):
+        if closed[0]:
+            return
+        closed[0] = True
+        if entry is not None and value == '__entry_value__':
+            value = entry.get()
+        result[0] = value
+        try:
+            window.grab_release()
+        except tk.TclError:
+            pass
+        if window.winfo_exists():
+            window.destroy()
+
+    button_row = tk.Frame(body, background=colors['bg'])
+    button_row.pack(side='bottom', fill='x', pady=(18, 0))
+    for index, (label, value) in enumerate(choices):
+        primary = value == (default if default is not None else choices[-1][1])
+        button = tk.Button(
+            button_row, text=label, command=lambda chosen=value: finish(chosen),
+            background=colors['primary'] if primary else colors['button'],
+            foreground=colors['primary_fg'] if primary else colors['fg'],
+            activebackground=colors['hover'], activeforeground=colors['fg'],
+            disabledforeground=colors['disabled'], relief='flat', borderwidth=0,
+            padx=18, pady=6, font=UI_FONT, cursor='hand2', takefocus=True)
+        button.pack(side='right', padx=(8 if index else 0, 0))
+        if value == result[0]:
+            button.configure(default='active')
+
+    cancel_value = next((value for label, value in choices
+                         if label in ('取消', '否', '关闭')), choices[-1][1])
+    window.protocol('WM_DELETE_WINDOW', lambda: finish(cancel_value))
+    window.bind('<Escape>', lambda _event: finish(cancel_value))
+    if entry is not None:
+        window.bind('<Return>', lambda _event: finish(entry.get()))
+        entry.focus_set()
+        entry.selection_range(0, 'end')
+    else:
+        window.bind('<Return>', lambda _event: finish(result[0]))
+
+    window.update_idletasks()
+    width = min(max(360, window.winfo_reqwidth()), 700)
+    height = min(max(150, window.winfo_reqheight()), max(150, window.winfo_screenheight() - 80))
+    if owner is not None and owner.winfo_exists() and owner.winfo_ismapped():
+        x = owner.winfo_rootx() + (owner.winfo_width() - width) // 2
+        y = owner.winfo_rooty() + (owner.winfo_height() - height) // 2
+    else:
+        x = (window.winfo_screenwidth() - width) // 2
+        y = (window.winfo_screenheight() - height) // 2
+    x = max(0, min(x, window.winfo_screenwidth() - width))
+    y = max(0, min(y, window.winfo_screenheight() - height))
+    window.geometry(f'{width}x{height}+{x}+{y}')
+    window.deiconify()
+    window.lift()
+    window.after_idle(lambda: native_caption(window, colors, True))
+    try:
+        window.grab_set()
+    except tk.TclError:
+        pass
+    window.wait_window()
+    if owns_root:
+        try:
+            owner.destroy()
+        except tk.TclError:
+            pass
+    return result[0]
+
+
+def _install_dark_dialogs():
+    """Replace Tk's Windows-native light dialogs with app-owned dark windows."""
+    from tkinter import messagebox, simpledialog
+
+    def showinfo(title, message, **options):
+        return _dark_dialog(title, message, 'info', parent=options.get('parent'),
+                            detail=options.get('detail'), choices=(('确定', 'ok'),))
+
+    def showwarning(title, message, **options):
+        return _dark_dialog(title, message, 'warning', parent=options.get('parent'),
+                            detail=options.get('detail'), choices=(('确定', 'ok'),))
+
+    def showerror(title, message, **options):
+        return _dark_dialog(title, message, 'error', parent=options.get('parent'),
+                            detail=options.get('detail'), choices=(('确定', 'ok'),))
+
+    def askyesno(title, message, **options):
+        return _dark_dialog(title, message, 'question', parent=options.get('parent'),
+                            detail=options.get('detail'), choices=(('否', False), ('是', True)),
+                            default=False)
+
+    def askyesnocancel(title, message, **options):
+        return _dark_dialog(title, message, 'question', parent=options.get('parent'),
+                            detail=options.get('detail'),
+                            choices=(('取消', None), ('否', False), ('是', True)), default=None)
+
+    def askokcancel(title, message, **options):
+        return _dark_dialog(title, message, 'question', parent=options.get('parent'),
+                            detail=options.get('detail'), choices=(('取消', False), ('确定', True)),
+                            default=False)
+
+    def askretrycancel(title, message, **options):
+        return _dark_dialog(title, message, 'question', parent=options.get('parent'),
+                            detail=options.get('detail'), choices=(('取消', False), ('重试', True)),
+                            default=False)
+
+    def askquestion(title, message, **options):
+        answer = askyesno(title, message, **options)
+        return 'yes' if answer else 'no'
+
+    def show(icon=None, type='ok', title=None, message=None, **options):
+        kind = icon if icon in ('info', 'warning', 'error', 'question') else 'info'
+        button_sets = {
+            'ok': (('确定', 'ok'),),
+            'okcancel': (('取消', 'cancel'), ('确定', 'ok')),
+            'yesno': (('否', 'no'), ('是', 'yes')),
+            'yesnocancel': (('取消', 'cancel'), ('否', 'no'), ('是', 'yes')),
+            'retrycancel': (('取消', 'cancel'), ('重试', 'retry')),
+            'abortretryignore': (('忽略', 'ignore'), ('重试', 'retry'), ('中止', 'abort')),
+        }
+        choices = button_sets.get(type, button_sets['ok'])
+        default = options.get('default')
+        default_text = '' if default is None else str(default).lower()
+        default_value = next((value for label, value in choices
+                              if str(value).lower() == default_text), choices[-1][1])
+        return _dark_dialog(title, message, kind, parent=options.get('parent'),
+                            detail=options.get('detail'), choices=choices,
+                            default=default_value)
+
+    messagebox.show = show
+    messagebox.showinfo = showinfo
+    messagebox.showwarning = showwarning
+    messagebox.showerror = showerror
+    messagebox.askyesno = askyesno
+    messagebox.askyesnocancel = askyesnocancel
+    messagebox.askokcancel = askokcancel
+    messagebox.askretrycancel = askretrycancel
+    messagebox.askquestion = askquestion
+    simpledialog.askstring = lambda title, prompt, **options: _dark_dialog(
+        title, prompt, 'question', parent=options.get('parent'),
+        choices=(('取消', None), ('确定', '__entry_value__')),
+        default='__entry_value__', entry_value=options.get('initialvalue', ''),
+        entry_show=options.get('show', ''))
+
+
+_install_dark_dialogs()

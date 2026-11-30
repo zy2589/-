@@ -301,13 +301,32 @@ function persistedMediaItem(item, preserveWaveform = false) {
         renderExportHardwareStatus();
         return cachedExportHardware;
       }
+      function updateExportProgressIndicator(label, visible = true) {
+        const button = $("showExportProgress");
+        if (!button) return;
+        button.hidden = !visible;
+        button.textContent = label || "";
+        button.title = label || "查看导出进度";
+      }
+      function showExportProgressPanel() {
+        const modal = $("exportModal");
+        if (!modal) return;
+        modal.classList.add("on");
+        modal.classList.toggle("background-mode", !!state.exportJobId);
+      }
       async function openExportSettings() {
+        if (state.exportJobId) {
+          showExportProgressPanel();
+          return;
+        }
         if (!state.video) {
           toast("请先导入视频");
           return;
         }
         $("exportName").value =
           `${state.video.name.replace(/\.[^.]+$/, "")}-Edited`;
+        $("exportCaptionOnly").checked = false;
+        syncCaptionOnlyExportControls();
         restoreExportDevice();
         await restoreAllExportPreferences();
         updateExportSummary();
@@ -316,7 +335,7 @@ function persistedMediaItem(item, preserveWaveform = false) {
         loadExportHardware().then(() => updateExportSummary());
       }
       function exportSettingsDimensions() {
-        if ($("exportQuality").value === "rf") return [1080, 1920];
+        if (!$("exportCaptionOnly").checked && $("exportQuality").value === "rf") return [1080, 1920];
         const resolution = $("exportResolution").value;
         return resolution === "current"
           ? [state.width, state.height]
@@ -389,20 +408,69 @@ function persistedMediaItem(item, preserveWaveform = false) {
         // would silently skip them, so UI exports always go through encoding.
         return false;
       }
+      function visibleCaptionExportItems() {
+        return (state.captions || []).filter((item) =>
+          String(item.text || "").trim() &&
+          state.trackVisibility[item.trackId || "caption"] !== false,
+        );
+      }
+      function captionExportContentEnd() {
+        return visibleCaptionExportItems().reduce(
+          (end, item) => Math.max(end, Number(item.end || 0)),
+          0,
+        );
+      }
+      function syncCaptionOnlyExportControls() {
+        const enabled = $("exportCaptionOnly").checked;
+        for (const [id, value] of [
+          ["exportFormat", "mov"],
+          ["exportCodec", "prores4444"],
+          ["exportResolution", "current"],
+        ]) {
+          const select = $(id);
+          if (enabled) {
+            if (select.dataset.captionOnlyOriginalValue === undefined)
+              select.dataset.captionOnlyOriginalValue = select.value;
+            select.value = value;
+          } else if (select.dataset.captionOnlyOriginalValue !== undefined) {
+            select.value = select.dataset.captionOnlyOriginalValue;
+            delete select.dataset.captionOnlyOriginalValue;
+          }
+          select.disabled = enabled;
+        }
+        $("exportCodec").querySelector('option[value="prores4444"]').hidden = !enabled;
+        for (const id of [
+          "exportBitrate", "exportQuality", "exportColorSpace", "exportUseGpu", "exportUseCpu", "refreshExportHardware",
+        ]) $(id).disabled = enabled;
+        for (const id of ["exportBitrateField", "exportQualityField", "exportColorSpaceField", "exportHardwareField"])
+          $(id).style.display = enabled ? "none" : "";
+        $("exportCaptionOnlyNote").hidden = !enabled;
+        $("exportNormalModeNote").hidden = enabled;
+      }
       function updateExportSummary() {
         if (!state.video) return;
-        const rfMode = $("exportQuality").value === "rf";
+        syncCaptionOnlyExportControls();
+        const captionOnly = $("exportCaptionOnly").checked,
+          rfMode = !captionOnly && $("exportQuality").value === "rf";
         $("exportRfControl").style.display = rfMode ? "block" : "none";
         $("exportRfOut").textContent = `${Number($("exportRf").value || 24)} RF`;
         if (rfMode) {
           $("exportResolution").value = "1080x1920";
           $("exportResolution").disabled = true;
         } else {
-          $("exportResolution").disabled = false;
+          $("exportResolution").disabled = captionOnly;
         }
         const rate = selectedExportSpeed();
-        const duration = exportContentEnd($("exportFormat").value === "mp3") / (Number.isFinite(rate) && rate >= 1 ? rate : 1);
+        const duration = (captionOnly
+          ? captionExportContentEnd()
+          : exportContentEnd($("exportFormat").value === "mp3")) /
+          (Number.isFinite(rate) && rate >= 1 ? rate : 1);
         $("exportDurationText").textContent = formatTime(duration, false);
+        if (captionOnly) {
+          $("exportModeText").textContent = "仅字幕 · MOV ProRes 4444 · 透明背景";
+          $("exportSizeText").textContent = "文件较大 · 随分辨率、帧率和字幕内容变化";
+          return;
+        }
         const smartCopy = projectCanSmartRemux();
         const rfHevc = $("exportCodec").value === "hevc" ||
           ($("exportCodec").value === "source" && /hevc|h265/.test(String(state.video?.videoCodec || "").toLowerCase())) ||
@@ -440,6 +508,65 @@ function persistedMediaItem(item, preserveWaveform = false) {
             audioMbps = $("exportFormat").value === "mp3" ? 0.192 : 0.192,
             bytes = duration * (videoMbps + audioMbps) * 1_000_000 / 8;
           $("exportSizeText").textContent = `约 ${formatFileSize(bytes)}`;
+        }
+      }
+      async function startAndWaitForExportJob(config, summary) {
+        const { jobId } = await nativeCall("startExport", config);
+        state.exportJobId = jobId;
+        state.exportBackend = String(jobId || "").startsWith("mlt_") ? "mlt" : "legacy";
+        state.exportProjectId = state.projectId || "";
+        $("backgroundExport").hidden = false;
+        $("exportModal").classList.add("background-mode");
+        updateExportProgressIndicator("导出 0%");
+        $("exportSummary").textContent = summary;
+        $("exportBar").parentElement?.classList.add("waiting");
+        while (true) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          const status = await nativeCall("exportStatus", jobId);
+          const elapsed = Math.max(0, Number(status.elapsed || 0));
+          const clock = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
+          $("exportBar").style.width = `${Math.max(2, (status.progress || 0) * 100)}%`;
+          updateExportProgressIndicator(`导出 ${Math.round((status.progress || 0) * 100)}%`);
+          $("exportBar").parentElement?.classList.toggle(
+            "waiting",
+            ["queued", "exporting", "preparing"].includes(status.state) && (status.progress || 0) < 0.18,
+          );
+          if (["queued", "exporting", "preparing"].includes(status.state)) {
+            let text = status.message ||
+              `正在导出 ${Math.round((status.progress || 0) * 100)}%${status.encoderLabel ? ` · ${status.encoderLabel}` : ""}`;
+            text = /已用 \d+:\d+/.test(text)
+              ? text.replace(/已用 \d+:\d+/, `已用 ${clock}`)
+              : `${text} · 已用 ${clock}`;
+            $("exportStatus").textContent = text;
+          } else {
+            $("exportStatus").textContent = status.state;
+          }
+          if (status.state === "completed") {
+            $("exportStatus").textContent = status.message ||
+              (status.encoderLabel ? `导出完成 · ${status.encoderLabel}` : "导出完成");
+            $("revealExport").style.display = "inline-block";
+            $("cancelExport").textContent = "关闭";
+            $("revealExport").onclick = () => window.native.revealFile(status.outputPath);
+            state.exportJobId = "";
+            state.exportBackend = "";
+            state.exportProjectId = "";
+            $("backgroundExport").hidden = true;
+            updateExportProgressIndicator("导出完成");
+            resetExportSpeed();
+            return;
+          }
+          if (status.state === "cancelled") {
+            $("exportStatus").textContent = "已取消导出";
+            $("cancelExport").textContent = "关闭";
+            state.exportJobId = "";
+            state.exportBackend = "";
+            state.exportProjectId = "";
+            $("backgroundExport").hidden = true;
+            updateExportProgressIndicator("导出已取消");
+            resetExportSpeed();
+            return;
+          }
+          if (status.state === "failed") throw new Error(status.error);
         }
       }
       function formatFileSize(bytes) {
@@ -770,33 +897,42 @@ function persistedMediaItem(item, preserveWaveform = false) {
           const issue = blocked[0];
           toast(`有 ${blocked.length} 处经文差异，请自行核对；不影响导出。`);
         }
-          const format = $("exportFormat").value,
-            resolution = $("exportQuality").value === "rf" ? "1080x1920" : $("exportResolution").value;
+          const captionOnly = $("exportCaptionOnly").checked,
+            format = captionOnly ? "mov" : $("exportFormat").value,
+            resolution = !captionOnly && $("exportQuality").value === "rf" ? "1080x1920" : $("exportResolution").value;
           let width = state.width,
             height = state.height;
           if (resolution !== "current")
             [width, height] = resolution.split("x").map(Number);
-          const exportDuration = exportContentEnd(format === "mp3");
+          if (captionOnly) {
+            width = Math.max(2, Math.round(Number(width || 1080) / 2) * 2);
+            height = Math.max(2, Math.round(Number(height || 1920) / 2) * 2);
+          }
+          const exportDuration = captionOnly ? captionExportContentEnd() : exportContentEnd(format === "mp3");
           if (exportDuration <= 0.04) {
-            showExportSettingsFeedback("没有可见素材可以导出；请检查轨道眼睛开关");
+            showExportSettingsFeedback(captionOnly
+              ? "没有可导出的可见字幕；请检查字幕轨道内容和眼睛开关。"
+              : "没有可见素材可以导出；请检查轨道眼睛开关");
             return;
           }
           const candidateItems = [state.video, ...state.libraryAssets, ...state.videoLayers, ...state.images, ...state.audioAssets].filter(Boolean);
           const candidatePaths = [...new Set(candidateItems.flatMap((item) => [item.path, item.originalPath]).filter(Boolean))];
-          const availability = await nativeCall("assetAvailability", candidatePaths);
+          const availability = captionOnly ? [] : await nativeCall("assetAvailability", candidatePaths);
           const availablePaths = new Set((availability || []).filter((item) => item.exists).map((item) => item.path));
           const linkedLibraryAsset = (item) => state.libraryAssets.find((asset) => asset.id && [item?.libraryId, item?.sourceMediaId, item?.id].includes(asset.id));
           const resolvedPath = (item) => [item?.path, item?.originalPath, linkedLibraryAsset(item)?.path, linkedLibraryAsset(item)?.originalPath].filter(Boolean).find((candidate) => availablePaths.has(candidate)) || "";
           const hasMainTimeline = mainClips().length > 0;
           const mainLibraryAsset = state.libraryAssets.find((asset) => asset.id && [state.video?.libraryId, state.video?.id].includes(asset.id));
           const mainSourcePath = resolvedPath(state.video) || resolvedPath(mainLibraryAsset);
-          if (hasMainTimeline && !mainSourcePath) {
+          if (!captionOnly && hasMainTimeline && !mainSourcePath) {
             showExportSettingsFeedback("主视频时间线的源文件找不到。请在素材区右键该视频，选择对应文件重新关联后再导出。");
             return;
           }
           const noMainVideoSource = !hasMainTimeline;
-          const exportSourcePath = mainSourcePath || state.videoLayers.map(resolvedPath).find(Boolean) || "";
-          if (!exportSourcePath) {
+          const exportSourcePath = captionOnly
+            ? (state.video?.path || "")
+            : mainSourcePath || state.videoLayers.map(resolvedPath).find(Boolean) || "";
+          if (!captionOnly && !exportSourcePath) {
             showExportSettingsFeedback("工程里没有可读取的视频源。请重新关联时间线里的视频素材后再导出。");
             return;
           }
@@ -830,6 +966,36 @@ function persistedMediaItem(item, preserveWaveform = false) {
           $("exportModal").classList.add("on");
           $("cancelExport").textContent = "取消导出";
           $("exportBar").style.width = "0";
+          $("revealExport").style.display = "none";
+          if (captionOnly) {
+            $("exportStatus").textContent = "正在按预览渲染字幕…";
+            let rendered;
+            try {
+              rendered = await rasterizeCaptionsForExport();
+            } catch (error) {
+              throw new Error(`字幕渲染失败：${error.message || error}`);
+            }
+            const captionRasters = rendered?.images || [];
+            if (!captionRasters.length) throw new Error("没有可渲染的可见字幕，请检查字幕轨道和眼睛开关。");
+            const captionOnlyConfig = {
+              captionOnly: true,
+              inputPath: exportSourcePath,
+              outputPath: output,
+              format: "mov",
+              width,
+              height,
+              fps,
+              outputDuration: exportDuration,
+              exportSpeed,
+              images: captionRasters,
+              captionRasterDirectory: rendered.directory || "",
+            };
+            await startAndWaitForExportJob(
+              captionOnlyConfig,
+              `${width}×${height} · ${fps} fps · MOV · ProRes 4444 透明通道 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`,
+            );
+            return;
+          }
           $("exportStatus").textContent = "正在检查音频修复参数…";
           await ensureAudioFxHumAnalysis(true);
           $("exportStatus").textContent = "正在按预览渲染字幕…";
@@ -842,7 +1008,6 @@ function persistedMediaItem(item, preserveWaveform = false) {
           } catch (error) {
             console.warn("字幕预览渲染失败，回退 ASS", error);
           }
-          $("revealExport").style.display = "none";
           let mainAudioPath = "";
           let mainAudioFxPreRendered = false;
           const isDenoiseActive = !!(state.denoiseEnabled && Number(state.denoise?.strength || 0) > 0.01);
@@ -1099,62 +1264,22 @@ function persistedMediaItem(item, preserveWaveform = false) {
             ),
             quality: "high",
           };
-          const { jobId } = await nativeCall("startExport", config);
-          state.exportJobId = jobId;
-          $("exportSummary").textContent =
-            format === "mp3"
-              ? `MP3 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`
-              : `${width}×${height} · ${fps} fps · ${$("exportCodec").selectedOptions[0].textContent} · ${bitrate} · ${$("exportColorSpace").selectedOptions[0].textContent} · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`;
-          $("exportBar").parentElement?.classList.add("waiting");
-          while (true) {
-            await new Promise((r) => setTimeout(r, 200));
-            const s = await nativeCall("exportStatus", jobId);
-            const elapsed = Math.max(0, Number(s.elapsed || 0));
-            const clock = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
-            $("exportBar").style.width = `${Math.max(2, (s.progress || 0) * 100)}%`;
-            $("exportBar").parentElement?.classList.toggle(
-              "waiting",
-              (s.state === "queued" || s.state === "exporting" || s.state === "preparing") && (s.progress || 0) < 0.18,
-            );
-            if (s.state === "queued" || s.state === "exporting" || s.state === "preparing") {
-              let text =
-                s.message ||
-                `正在导出 ${Math.round((s.progress || 0) * 100)}%${s.encoderLabel ? ` · ${s.encoderLabel}` : ""}`;
-              text = /已用 \d+:\d+/.test(text)
-                ? text.replace(/已用 \d+:\d+/, `已用 ${clock}`)
-                : `${text} · 已用 ${clock}`;
-              $("exportStatus").textContent = text;
-            } else {
-              $("exportStatus").textContent = s.state;
-            }
-            if (s.state === "completed") {
-              $("exportStatus").textContent = s.message || (s.encoderLabel
-                ? `导出完成 · ${s.encoderLabel}`
-                : "导出完成");
-              $("revealExport").style.display = "inline-block";
-              $("cancelExport").textContent = "关闭";
-              $("revealExport").onclick = () =>
-                window.native.revealFile(s.outputPath);
-              state.exportJobId = "";
-              resetExportSpeed();
-              break;
-            }
-            if (s.state === "cancelled") {
-              $("exportStatus").textContent = "已取消导出";
-              $("cancelExport").textContent = "关闭";
-              state.exportJobId = "";
-              resetExportSpeed();
-              break;
-            }
-            if (s.state === "failed") throw new Error(s.error);
-          }
+          const summary = format === "mp3"
+            ? `MP3 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`
+            : `${width}×${height} · ${fps} fps · ${$("exportCodec").selectedOptions[0].textContent} · ${bitrate} · ${$("exportColorSpace").selectedOptions[0].textContent} · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`;
+          await startAndWaitForExportJob(config, summary);
         } catch (e) {
           chooseButton.disabled = false;
           chooseButton.textContent = originalChooseText;
           state.exportJobId = "";
+          state.exportBackend = "";
+          state.exportProjectId = "";
           resetExportSpeed();
           $("cancelExport").textContent = "关闭";
           $("exportStatus").textContent = e.message;
+          $("backgroundExport").hidden = true;
+          $("exportModal").classList.remove("background-mode");
+          updateExportProgressIndicator("导出失败");
           showExportSettingsFeedback(e.message || "导出失败，请重试");
           toast(e.message);
         }
@@ -1823,6 +1948,7 @@ function persistedMediaItem(item, preserveWaveform = false) {
       $("exportSettingsCancel").onclick = () =>
         $("exportSettingsModal").classList.remove("on");
       $("exportSettingsConfirm").onclick = exportVideo;
+      $("exportCaptionOnly").onchange = updateExportSummary;
       $("exportSpeedMode").onchange = () => {
         $("exportSpeedValue").disabled = $("exportSpeedMode").value !== "custom";
         updateExportSummary();

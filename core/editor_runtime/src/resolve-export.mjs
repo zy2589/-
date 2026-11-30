@@ -510,6 +510,7 @@ export function resolveCaptionEffect(animation, options = {}) {
   else if (name === "underline") effect.highlightStyle = 1;
   else if (name === "word-pill" || name === "word-box" || name === "word-ring") effect.highlightStyle = 3;
   else if (name === "glow" || name === "neon-pulse" || name === "word-gradient") effect.highlightStyle = 2;
+  if (options.highlightStyle === "block" || options.wordBox === true) effect.highlightStyle = 3;
   if (
     name === "word-pop" ||
     name === "pop" ||
@@ -577,6 +578,8 @@ export function buildResolveCaptionItem(caption, input = {}) {
   const end = Math.max(start + 0.04, Number(styled.end || start));
   const effect = resolveCaptionEffect(animation, {
     highlightEnabled: captionHighlightEnabled(caption, input),
+    highlightStyle: caption.style?.highlightStyle || input.captionStyle?.highlightStyle,
+    wordBox: caption.style?.wordBox === true || input.captionStyle?.wordBox === true,
   });
   return {
     text,

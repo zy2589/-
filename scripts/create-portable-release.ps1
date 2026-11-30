@@ -50,20 +50,30 @@ if ($PrivatePackageFiles.Count -gt 0) {
     throw ("拒绝打包本机凭据种子或用户缓存：" + ($PrivatePackageFiles.FullName -join '; '))
 }
 
+$PortableExecutables = @(Get-ChildItem -LiteralPath $AppTarget -File -Filter '*.exe')
+if ($PortableExecutables.Count -ne 1 -or $PortableExecutables[0].Name -ne '剪辑助手.exe') {
+    throw '便携版启动器预检失败：release\剪辑助手 目录必须只包含主程序 EXE。'
+}
+
 $LauncherLines = @(
     '@echo off',
     'setlocal',
     'chcp 65001 >nul',
-    'set "APP=%~dp0release\剪辑助手\剪辑助手.exe"',
-    'if not exist "%APP%" (',
-    '  echo 未找到剪辑助手程序，请确认压缩包已完整解压。',
+    'set "APP="',
+    'for %%F in ("%~dp0release\*\*.exe") do if exist "%%~fF" set "APP=%%~fF"',
+    'if not defined APP (',
+    '  echo Application executable not found. Fully extract the archive first.',
     '  pause',
     '  exit /b 1',
     ')',
     'start "" "%APP%"',
     'endlocal'
 )
-[IO.File]::WriteAllLines((Join-Path $StagingRoot '启动剪辑助手.bat'), $LauncherLines, [Text.Encoding]::ASCII)
+$LauncherText = $LauncherLines -join "`r`n"
+if ($LauncherText -match '[^\x00-\x7F]') {
+    throw '便携版启动器必须使用 ASCII 安全路径。'
+}
+[IO.File]::WriteAllText((Join-Path $StagingRoot '启动剪辑助手.bat'), $LauncherText + "`r`n", [Text.Encoding]::ASCII)
 
 $Readme = @"
 剪辑助手便携版 $Timestamp

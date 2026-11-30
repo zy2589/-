@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>字幕样式候选 · 效果预览</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&family=Caveat:wght@500;700&family=Cinzel+Decorative:wght@700;900&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600;1,700&family=Noto+Sans+Egyptian+Hieroglyphs&family=Uncial+Antiqua&display=swap" rel="stylesheet">
+  <style>
+    :root { color-scheme: dark; --paper:#e9d9b7; --gold:#d5ad5c; --teal:#52d1c0; --bg:#0b0d0f; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:28px; background:#101114; color:#f2f2f2; font:14px/1.5 "Segoe UI",sans-serif; }
+    header { max-width:1380px; margin:0 auto 22px; }
+    h1 { margin:0 0 6px; font-size:22px; letter-spacing:.02em; }
+    header p { margin:0; color:#a8abb0; }
+    .grid { max-width:1380px; margin:auto; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+    .card { position:relative; height:290px; overflow:hidden; border:1px solid #34373b; border-radius:12px; background:
+      radial-gradient(ellipse at 53% 35%,rgba(133,106,82,.48),transparent 31%),
+      radial-gradient(ellipse at 50% 23%,rgba(198,166,125,.25),transparent 18%),
+      linear-gradient(140deg,#2b2622,#17191b 47%,#252322); box-shadow:0 16px 36px #0008; }
+    .card::before { content:""; position:absolute; inset:0; opacity:.46; background:
+      linear-gradient(90deg,transparent 0 17%,#07090b44 17% 21%,transparent 21% 79%,#07090b55 79% 83%,transparent 83%),
+      linear-gradient(0deg,#090a0c 0%,transparent 35%,transparent 72%,#07090b66 100%); }
+    .card::after { content:""; position:absolute; left:39%; top:9%; width:22%; height:64%; border-radius:48% 48% 20% 20%; opacity:.23; background:linear-gradient(#d3b491,#726455 60%,#262321); filter:blur(10px); }
+    .name { position:absolute; z-index:2; left:17px; top:15px; color:#d8dade; font-size:13px; font-weight:650; }
+    .font { display:block; margin-top:3px; color:#92969c; font-size:11px; font-weight:400; }
+    .safe { position:absolute; z-index:1; inset:54% 7% 8%; display:flex; align-items:center; justify-content:center; text-align:center; }
+    .line { position:relative; z-index:2; max-width:95%; }
+    .oldbook .line { padding:8px 22px 10px; color:#f2e7d1; background:linear-gradient(90deg,transparent,#341a1dcf 15% 85%,transparent); font:700 32px/1.08 "Cormorant Garamond",Georgia,serif; letter-spacing:.015em; text-shadow:0 2px 5px #13090a; }
+    .oldbook strong { color:#e1bf78; font-weight:700; }
+    .inscription .line { padding:8px 9px; color:#f2d69b; font:700 23px/1.2 "Cinzel Decorative",Georgia,serif; letter-spacing:.075em; text-transform:uppercase; text-shadow:0 2px 1px #301b0c,0 0 12px #c9903c66; }
+    .inscription .line::after { content:""; position:absolute; height:1px; left:12%; right:12%; bottom:0; background:linear-gradient(90deg,transparent,#dfc27f,transparent); }
+    .uncial .line { padding:10px 24px; color:#f4e7ca; background:#1c1210c9; border:1px solid #a77c4d88; font:400 32px/1.2 "Uncial Antiqua",Georgia,serif; text-shadow:0 2px 3px #000; }
+    .cairo .line { padding:10px 23px; color:#effaf6; background:#101c20d9; border:1px solid #c99e55b8; border-radius:4px; font:900 29px/1.2 "Cairo","Arial",sans-serif; letter-spacing:.01em; text-shadow:0 2px 3px #000; }
+    .cairo strong { color:#e4bd63; }
+    .hieroglyph .line { display:flex; align-items:center; gap:14px; padding:9px 18px; color:#eee5d0; background:#141719d9; border-top:1px solid #bd9a58; border-bottom:1px solid #bd9a58; font:700 27px/1.2 "Cairo",Arial,sans-serif; }
+    .hieroglyph .glyph { color:#d8b965; font:38px/1 "Noto Sans Egyptian Hieroglyphs",serif; text-shadow:0 0 8px #e0bb5b66; }
+    .handwritten .line { padding:0 12px; color:#fff8e7; font:700 48px/1 "Caveat","Segoe Print",cursive; text-shadow:0 2px 5px #000,0 0 9px #000; transform:rotate(-1deg); }
+    .handwritten strong { color:#f2c76f; font-weight:700; }
+    footer { max-width:1380px; margin:16px auto 0; color:#969aa1; font-size:12px; }
+    @media(max-width:850px) { body{padding:16px}.grid{grid-template-columns:1fr}.card{height:260px} }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>字幕样式候选 · 效果预览</h1>
+    <p>同一句字幕放在相似画面中对比。网页会从 Google Fonts 在线载入字体；这是候选模拟图，未加入软件。</p>
+  </header>
+  <main class="grid">
+    <section class="card oldbook">
+      <div class="name">1 · 羊皮经文 <span class="font">Cormorant Garamond</span></div>
+      <div class="safe"><div class="line">The Lord is <strong>faithful</strong></div></div>
+    </section>
+    <section class="card inscription">
+      <div class="name">2 · 教堂石刻 <span class="font">Cinzel Decorative</span></div>
+      <div class="safe"><div class="line">The Lord is faithful</div></div>
+    </section>
+    <section class="card uncial">
+      <div class="name">3 · 修道院手抄本 <span class="font">Uncial Antiqua</span></div>
+      <div class="safe"><div class="line">The Lord is faithful</div></div>
+    </section>
+    <section class="card cairo">
+      <div class="name">4 · 埃及沙金 <span class="font">Cairo</span></div>
+      <div class="safe"><div class="line">The Lord is <strong>faithful</strong></div></div>
+    </section>
+    <section class="card hieroglyph">
+      <div class="name">5 · 法老象形装饰 <span class="font">Cairo + Noto Sans Egyptian Hieroglyphs</span></div>
+      <div class="safe"><div class="line"><span class="glyph">𓂀</span><span>The Lord is faithful</span><span class="glyph">𓋹</span></div></div>
+    </section>
+    <section class="card handwritten">
+      <div class="name">6 · 手写祷告批注 <span class="font">Caveat</span></div>
+      <div class="safe"><div class="line">The Lord is <strong>faithful</strong></div></div>
+    </section>
+  </main>
+  <footer>提示：1、3、6偏经文与祷告；2适合短句强调；4偏现代埃及/阿拉伯视觉；5将象形字作为边饰，不代替字幕正文。</footer>
+</body>
+</html>

@@ -1331,16 +1331,38 @@ function canSmartCopy(config, info, format) {
 export function startExport(config) {
   exportSpeed(config);
   let inputPath = String(config?.inputPath || "");
-  if (config?.noMainVideoSource && (!inputPath || !fs.existsSync(inputPath)))
-    inputPath = (config.videoLayers || []).find((item) => item?.path && fs.existsSync(item.path))?.path || "";
-  if (!inputPath || !fs.existsSync(inputPath)) {
-    throw new Error(inputPath
-      ? `视频源文件不存在或已移动：${inputPath}。请重新关联素材后再导出。`
-      : "没有可读取的视频源。请先导入主视频，或把视频素材放到视频轨道后再导出。");
-  }
-  config = { ...config, inputPath };
   if (!config?.outputPath) throw new Error("请选择导出保存位置。");
-  const info = probeMedia(config.inputPath);
+  let info;
+  if (config.captionOnly) {
+    const rasters = captionRasterItems(config);
+    if (!rasters.length) throw new Error("没有可导出的字幕图像。");
+    const missing = rasters.find((image) => !image.path || !fs.existsSync(image.path));
+    if (missing) throw new Error("字幕临时图像已丢失，请重新开始透明字幕导出。");
+    const timelineDuration = Math.max(
+      Number(config.outputDuration || 0),
+      ...rasters.map((image) => Number(image.end || 0)),
+    );
+    if (!Number.isFinite(timelineDuration) || timelineDuration <= 0.04)
+      throw new Error("字幕轨道没有有效时长。");
+    config = { ...config, inputPath, outputDuration: timelineDuration, format: "mov" };
+    info = {
+      duration: timelineDuration,
+      frameRate: Math.max(1, Number(config.fps || 30)),
+      width: Math.max(2, Number(config.width || 1080)),
+      height: Math.max(2, Number(config.height || 1920)),
+      videoCodec: "prores_ks",
+    };
+  } else {
+    if (config?.noMainVideoSource && (!inputPath || !fs.existsSync(inputPath)))
+      inputPath = (config.videoLayers || []).find((item) => item?.path && fs.existsSync(item.path))?.path || "";
+    if (!inputPath || !fs.existsSync(inputPath)) {
+      throw new Error(inputPath
+        ? `视频源文件不存在或已移动：${inputPath}。请重新关联素材后再导出。`
+        : "没有可读取的视频源。请先导入主视频，或把视频素材放到视频轨道后再导出。");
+    }
+    info = probeMedia(inputPath);
+    config = { ...config, inputPath };
+  }
   const destination = prepareExportDestination(config.outputPath, config.inputPath);
   config = { ...config, outputPath: destination.temporary, exportDestination: destination };
   const id = crypto.randomUUID();
@@ -1378,9 +1400,75 @@ export function startExport(config) {
   return { jobId: id, mode: job.mode || "preparing" };
 }
 
+function beginCaptionOnlyExportJob(config, info, job) {
+  const rasters = captionRasterItems(config).filter((image) =>
+    Number(image.end || 0) > Number(image.start || 0) && fs.existsSync(image.path || ""),
+  );
+  if (!rasters.length) throw new Error("没有可读取的字幕图像，请重新开始导出。");
+  const width = Math.max(2, Math.round(Number(config.width || 1080) / 2) * 2);
+  const height = Math.max(2, Math.round(Number(config.height || 1920) / 2) * 2);
+  const fps = Math.max(1, Math.min(120, Number(config.fps || info.frameRate || 30)));
+  const speed = exportSpeed(config);
+  const duration = Math.max(0.04, Number(config.outputDuration || info.duration) / speed);
+  const frameCount = Math.max(1, Math.ceil(duration * fps - 1e-8));
+  const graph = [
+    `color=c=black@0.0:s=${width}x${height}:r=${fps}:d=${duration.toFixed(6)},format=rgba[captionbase]`,
+  ];
+  let current = "[captionbase]";
+  const ordered = [...rasters].sort((a, b) =>
+    Number(a.compoundStackOrder || 0) - Number(b.compoundStackOrder || 0) ||
+    Number(a.start || 0) - Number(b.start || 0),
+  );
+  ordered.forEach((image, index) => {
+    const start = Math.max(0, Number(image.start || 0) / speed);
+    const end = Math.max(start, Number(image.end || 0) / speed);
+    const source = `[captionraster${index}]`;
+    const output = `[captionlayer${index}]`;
+    graph.push(`movie='${escapeFilterPath(image.path)}':loop=1,format=rgba${source}`);
+    graph.push(
+      `${current}${source}overlay=x=0:y=0:format=auto:eof_action=pass:shortest=0:enable='between(t,${start.toFixed(6)},${end.toFixed(6)})'${output}`,
+    );
+    current = output;
+  });
+  graph.push(`${current}trim=end_frame=${frameCount},setpts=PTS-STARTPTS,format=yuva444p10le[captionout]`);
+  const args = [
+    "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
+    "-filter_complex", graph.join(";"),
+    "-map", "[captionout]", "-an",
+    "-c:v", "prores_ks", "-profile:v", "4", "-alpha_bits", "16", "-vendor", "apl0",
+    "-pix_fmt", "yuva444p10le", "-r", String(fps), "-frames:v", String(frameCount),
+    "-t", String(duration), "-movflags", "+faststart",
+    "-stats_period", "0.2", "-progress", "pipe:1", "-nostats", config.outputPath,
+  ];
+  const packed = compactFfmpegFilterArgs(args, {
+    binary: mediaBinary("ffmpeg"),
+    directory: config.captionRasterDirectory || path.join(supportRoot(), "temp"),
+    rasterCount: ordered.length,
+    force: !!config.forceFilterComplexScript,
+  });
+  if (packed.scriptPath) config.filterComplexScriptPath = packed.scriptPath;
+  const child = spawn(mediaBinary("ffmpeg"), packed.args, {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (child.pid) {
+    try { os.setPriority(child.pid, 5); } catch {}
+  }
+  job.child = child;
+  job.state = "exporting";
+  job.progress = Math.max(job.progress, 0.02);
+  job.encoder = "prores_ks";
+  job.mode = "caption-alpha";
+  job.stage = "encoding";
+  monitorExport(child, job, config, info);
+}
+
 function beginExportJob(config, info, job) {
   job.stage = "prepare";
   job.message = exportStageMessage(job);
+  if (config.captionOnly) {
+    beginCaptionOnlyExportJob(config, info, job);
+    return;
+  }
   const format = String(
     config.format || path.extname(config.outputPath).slice(1) || "mp4",
   ).toLowerCase();

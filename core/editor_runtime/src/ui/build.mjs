@@ -132,6 +132,14 @@ function validateUiArtifacts({ combinedBody, combinedJs, fullHtml }) {
     '素材插入没有按 V/A 轨道模型分配或仍创建了独立图片轨。',
   );
   requireBuildCheck(
+    coreStateScript.includes('window.showAppDialog =') &&
+      assetScript.includes('await window.showAppDialog') &&
+      gestureScript.includes("window.showAppDialog('删除字幕模板'") &&
+      !assetScript.includes('alert(') &&
+      !gestureScript.includes('confirm('),
+    '编辑区的提示和确认必须使用统一的深色应用弹窗。',
+  );
+  requireBuildCheck(
     coreStateScript.includes('ignoredItemIds = []') &&
       coreStateScript.includes('clipsOverlapOnTrack(item, placement)') &&
       coreStateScript.includes('isTrackLocked(trackId)'),
@@ -236,7 +244,7 @@ function validateUiArtifacts({ combinedBody, combinedJs, fullHtml }) {
   );
   requireBuildCheck(
     exportUiScript.includes('const hasMainTimeline = mainClips().length > 0') &&
-      exportUiScript.includes('if (hasMainTimeline && !mainSourcePath)') &&
+    exportUiScript.includes('if (!captionOnly && hasMainTimeline && !mainSourcePath)') &&
       exportUiScript.includes('nativeCall("assetAvailability", candidatePaths)') &&
       renderScript.includes('if (config?.noMainVideoSource') &&
       renderScript.includes('const hasMainAudio = !config.noMainVideoSource'),

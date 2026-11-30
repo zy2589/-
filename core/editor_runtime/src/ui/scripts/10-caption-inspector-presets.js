@@ -395,9 +395,12 @@ function renderIssues() {
       function renderPresetCard(p, i, isCustom = false) {
         p = {...p, style:window.ClipAssistantPresetSafety.sanitizePresetStyle(p.style)};
         const bg = p.style.backgroundEnabled ? (p.style.background || "#131922") : "transparent";
+        const wordBlock = p.style.highlightStyle === "block" || p.style.wordBox === true || p.style.animation === "word-pill";
         const strokePx = Math.min(3, Math.max(0, Number(p.style.stroke || 0)));
         const strokeCss = strokePx > 0 ? `-webkit-text-stroke:${strokePx}px ${p.style.strokeColor || "#000"};paint-order:stroke fill;` : "";
         const shadowCss = Number(p.style.shadow || 0) > 0 ? `filter:drop-shadow(0 2px 4px rgba(0,0,0,0.85));` : "";
+        const glowAmount = Math.min(18, Math.max(0, Number(p.style.glow || 0) * 2));
+        const glowCss = glowAmount > 0 ? `text-shadow:0 0 ${glowAmount}px ${p.style.glowColor || p.style.highlight || "#ffffff"};` : "";
         const previewText = p.style.keywordMode === true
           ? `<span class="word">AND</span><span class="word active">EVEN</span><span class="word">FROM</span>`
           : p.style.textCase === "none"
@@ -408,7 +411,7 @@ function renderIssues() {
           : "";
         return `<button class="preset" data-preset="${i}" title="${escapeHtml(p.name)}">
           ${customActions}
-          <span class="captionobject anim-enter" data-animation="${escapeHtml(p.style.animation || "fade")}" style="--active:${p.style.highlight || "#ffd21f"};font-family:'${p.style.fontFamily || "Helvetica"}',sans-serif;font-weight:${p.style.fontWeight || 700};color:${presetPreviewColor(p.style, i)};-webkit-text-stroke:${Math.min(3, Math.max(0, Number(p.style.stroke || 0)) * 2)}px ${presetPreviewStroke(p.style, i)};paint-order:stroke fill;${shadowCss}background:${bg};padding:3px 6px;border-radius:${Math.min(16, p.style.radius || 0)}px">
+          <span class="captionobject anim-enter" data-animation="${escapeHtml(p.style.animation || "fade")}" data-highlight-style="${wordBlock ? "block" : "text"}" style="--active:${p.style.highlight || "#ffd21f"};--active-text:${p.style.activeTextColor || "#ffffff"};--word-box-radius:${Math.min(16, p.style.wordBoxRadius ?? p.style.highlightBlockRadius ?? 6)}px;font-family:'${p.style.fontFamily || "Helvetica"}',sans-serif;font-style:${p.style.fontItalic ? "italic" : "normal"};font-weight:${p.style.fontWeight || 700};color:${presetPreviewColor(p.style, i)};-webkit-text-stroke:${Math.min(3, Math.max(0, Number(p.style.stroke || 0)) * 2)}px ${presetPreviewStroke(p.style, i)};paint-order:stroke fill;${shadowCss}${glowCss}background:${bg};padding:3px 6px;border-radius:${Math.min(16, p.style.radius || 0)}px">
             ${previewText}
           </span>
           <span class="small ellipsis">${escapeHtml(p.name)}</span>
@@ -416,10 +419,19 @@ function renderIssues() {
       }
       function renderPresets() {
         const customHtml = customPresets.map((p, i) => renderPresetCard(p, i, true)).join("");
-        const systemHtml = presets.map((p, i) => renderPresetCard(p, customPresets.length + i, false)).join("");
+        const indexedPresets = presets.map((p, i) => ({ preset: p, index: i }));
+        const opusPresets = indexedPresets.filter(({ preset }) => preset.category === "Opus 灵感");
+        const descriptPresets = indexedPresets.filter(({ preset }) => preset.category === "Descript 灵感");
+        const opusHtml = opusPresets.map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false)).join("");
+        const systemHtml = indexedPresets
+          .filter(({ preset }) => preset.category !== "Opus 灵感" && preset.category !== "Descript 灵感")
+          .map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false))
+          .join("");
         $("presetList").innerHTML = `
           <div class="preset-group-title">🎨 我的自定义模板 (${customPresets.length})</div>
           <div class="preset-grid">${customHtml || '<div class="small" style="grid-column:1/-1;color:var(--muted);padding:8px 4px">暂无自定义模板，可在右侧调整属性后点击下方按钮保存。</div>'}</div>
+          ${opusHtml ? `<div class="preset-group-title" style="margin-top:12px">🎬 Opus 风格灵感 (${opusPresets.length})</div><div class="preset-grid">${opusHtml}</div>` : ""}
+          ${descriptPresets.length ? `<div class="preset-group-title" style="margin-top:12px">✍️ Descript 字幕样式 (${descriptPresets.length})</div><div class="preset-grid">${descriptPresets.map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false)).join("")}</div>` : ""}
           <div class="preset-group-title" style="margin-top:12px">🌟 精选预设</div>
           <div class="preset-grid">${systemHtml}</div>
         `;
@@ -550,6 +562,8 @@ function renderIssues() {
           $("fontColor").value = s.color || "#ffffff";
           $("highlightColor").value = s.highlight || "#ffd21f";
           $("highlightEnabled").checked = s.highlightEnabled !== false;
+          $("highlightPresentation").value = s.highlightStyle === "block" || s.wordBox === true || s.animation === "word-pill" ? "block" : "text";
+          $("activeTextColor").value = s.activeTextColor || "#ffffff";
           syncCaptionMotionControls(s);
           $("strokeColor").value = s.strokeColor || "#000000";
           $("stroke").value = s.stroke || 0;

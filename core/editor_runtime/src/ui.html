@@ -2027,6 +2027,30 @@ om: 1px solid var(--line);
         gap: 8px;
         margin-top: 16px;
       }
+      .app-message-dialog {
+        color-scheme: dark;
+        width: min(560px, calc(100vw - 40px));
+        max-height: calc(100vh - 40px);
+        margin: auto;
+        padding: 20px;
+        border: 1px solid #48484c;
+        border-radius: 12px;
+        background: #1b1b1d;
+        color: #f1f1f2;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, .72);
+      }
+      .app-message-dialog::backdrop { background: rgba(0, 0, 0, .68); }
+      .app-message-dialog h2 { margin: 0 0 10px; font-size: 16px; }
+      .app-message-dialog p {
+        max-height: min(58vh, 520px);
+        overflow: auto;
+        margin: 0;
+        color: #d4d6d9;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .app-message-dialog .dialogactions { margin-top: 18px; }
       .homecleanupdialog { width: min(560px, calc(100% - 32px)); }
       .homecleanupchoices { display: grid; gap: 8px; margin-top: 14px; }
       .homecleanupchoice {
@@ -3267,11 +3291,11 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
       .word.past {
         color: var(--past, inherit);
       }
-      .captionobject[data-animation="word-pill"] .word.active {
+      .captionobject[data-highlight-style="block"] .word.active {
         background: var(--active, #ffd21f);
-        color: #101010;
+        color: var(--active-text, #ffffff);
         padding: 0.08em 0.25em;
-        border-radius: 0.24em;
+        border-radius: var(--word-box-radius, 0.24em);
       }
       .captionobject[data-animation="word-pop"] .word.active {
         animation: wordPop 0.22s both;
@@ -5228,8 +5252,12 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
                         type="color"
                         value="#000000"
                     /></label>
-                    <label><span class="small">朗读高亮颜色</span><input class="input colorinput" id="highlightColor" type="color" value="#ffd21f" /></label>
+                    <label><span class="small">当前词字色 / 色块底色</span><input class="input colorinput" id="highlightColor" type="color" value="#ffd21f" /></label>
                     <label class="switch"><span>朗读高亮</span><input id="highlightEnabled" type="checkbox" checked /></label>
+                  </div>
+                  <div class="twocol field">
+                    <label><span class="small">当前词呈现</span><select class="input" id="highlightPresentation"><option value="text">只改当前词字色</option><option value="block">当前词独立色块</option></select></label>
+                    <label><span class="small">色块中文字颜色</span><input class="input colorinput" id="activeTextColor" type="color" value="#ffffff" /></label>
                   </div>
                   <div class="field">
                     <label><span class="small">字幕滚动</span>
@@ -5940,6 +5968,13 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
     <div class="modal" id="exportSettingsModal">
       <div class="dialog">
         <h2>导出设置</h2>
+        <label class="row" style="gap:8px;align-items:center;margin:0 0 5px">
+          <input type="checkbox" id="exportCaptionOnly" />
+          <span class="small">导出透明背景字幕视频（仅字幕轨道）</span>
+        </label>
+        <p class="small" id="exportCaptionOnlyNote" hidden style="margin:0 0 12px;color:#b8d7d2">
+          输出 MOV / ProRes 4444，保留透明通道；分辨率跟随画布，仅包含可见字幕轨道，不含视频、音频、标题、图片或贴纸，文件较大。
+        </p>
         <div class="twocol">
           <label class="field"><span class="small">导出倍速</span><select class="select" id="exportSpeedMode"><option value="original">原速（1.0 倍）</option><option value="custom">自定义倍速</option></select></label>
           <label class="field"><span class="small">倍速数值（1.1～2.0）</span><input class="input" id="exportSpeedValue" type="number" min="1.1" max="2" step="any" value="1.25" disabled /></label>
@@ -5949,7 +5984,7 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
           <label class="field"
             ><span class="small">文件名</span
             ><input class="input" id="exportName" value="剪辑助手导出" /></label
-          ><label class="field"
+          ><label class="field" id="exportFormatField"
             ><span class="small">格式</span
             ><select class="select" id="exportFormat">
               <option value="mp4">MP4</option>
@@ -5973,14 +6008,15 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
               <option>30</option>
               <option>60</option>
             </select></label
-          ><label class="field"
+          ><label class="field" id="exportCodecField"
             ><span class="small">编码器</span
             ><select class="select" id="exportCodec">
               <option value="source" selected>跟随素材（极速/零损失）</option>
               <option value="h264">H.264（兼容性最好）</option>
               <option value="hevc">H.265 / HEVC</option>
+              <option value="prores4444" hidden>ProRes 4444（透明通道）</option>
             </select></label
-          ><label class="field"
+          ><label class="field" id="exportBitrateField"
             ><span class="small">视频位元率</span
             ><select class="select" id="exportBitrate">
               <option value="recommended" selected>推荐（按源码率压缩）</option>
@@ -5991,7 +6027,7 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
               <option value="55M">55 Mbps</option>
             </select></label
           >
-          <label class="field"
+          <label class="field" id="exportQualityField"
             ><span class="small">画质与速度</span
             ><select class="select" id="exportQuality">
               <option value="balanced" selected>高画质压缩（推荐）</option>
@@ -6005,7 +6041,7 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
             <span class="small">有损恒定画质压缩：RF 数值越小画质越高；推荐码率会限制峰值，估算大小显示上限，复杂画面可能降低画质。固定输出为 1080×1920。检测到 NVIDIA 时使用 NVENC CQ 显卡加速；其他设备使用 CPU x264/x265 CRF。</span>
           </div>
           <p class="small">无损压缩保留渲染后的画面和音频，文件可能更大；小体积模式使用有损编码。</p>
-          <div class="field">
+          <div class="field" id="exportHardwareField">
             <div class="fieldhead"><span class="small">渲染设备</span><button class="btn small" type="button" id="refreshExportHardware">重新检测显卡</button></div>
             <div class="row" style="gap:16px;margin-top:6px;flex-wrap:wrap">
               <label class="row" style="gap:6px;align-items:center;margin:0">
@@ -6019,7 +6055,7 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
             </div>
             <div class="small" id="exportHardwareStatus" style="margin-top:7px;color:var(--muted)">正在检测可用硬件编码器…</div>
           </div>
-          <label class="field"
+          <label class="field" id="exportColorSpaceField"
             ><span class="small">色彩空间</span
             ><select class="select" id="exportColorSpace">
               <option value="bt709" selected>Rec. 709 SDR（推荐）</option>
@@ -6035,7 +6071,7 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
           <div style="margin-top:6px"><span class="small">导出方式</span> <b id="exportModeText">正在判断…</b></div>
           <div style="margin-top:6px"><span class="small">预计大小</span> <b id="exportSizeText">正在计算…</b></div>
         </div>
-        <p class="small">
+        <p class="small" id="exportNormalModeNote">
           默认勾选 GPU。未改编码时可零重编码直出；有剪辑或效果时 GPU 走 NVIDIA / Intel / AMD / Apple 显卡，失败再回退 CPU。只勾 CPU 则全程软件编码。
         </p>
         <div id="exportSettingsFeedback" role="alert" style="color:#ff8585;white-space:pre-wrap;margin:8px 0"></div>
@@ -6222,6 +6258,7 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
         <div class="progress exportprogress"><span id="exportBar"></span></div>
         <div class="status" id="exportStatus">准备导出……</div>
         <div class="dialogactions">
+          <button class="btn" id="backgroundExport" type="button" hidden>后台运行</button>
           <button class="btn" id="cancelExport">关闭</button
           ><button class="btn" id="revealExport" style="display: none">
             在文件夹打开
@@ -7262,6 +7299,46 @@ function captionMeaningContext(captions, review) {
 
       const $ = (id) => document.getElementById(id);
       const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+      window.showAppDialog = (title, message, options = {}) => new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'app-message-dialog';
+        const heading = document.createElement('h2');
+        heading.textContent = String(title || '提示');
+        const text = document.createElement('p');
+        text.textContent = String(message || '');
+        const actions = document.createElement('div');
+        actions.className = 'dialogactions';
+        const finish = (value) => {
+          if (dialog.open) dialog.close();
+          dialog.remove();
+          resolve(value);
+        };
+        if (options.confirm) {
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.className = 'btn';
+          cancel.textContent = options.cancelText || '取消';
+          cancel.onclick = () => finish(false);
+          actions.append(cancel);
+        }
+        const accept = document.createElement('button');
+        accept.type = 'button';
+        accept.className = 'btn primary';
+        accept.textContent = options.confirmText || '确定';
+        accept.onclick = () => finish(options.confirm ? true : undefined);
+        actions.append(accept);
+        dialog.append(heading, text, actions);
+        dialog.addEventListener('cancel', (event) => {
+          event.preventDefault();
+          finish(false);
+        }, { once: true });
+        dialog.addEventListener('close', () => {
+          if (dialog.isConnected) dialog.remove();
+        }, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+        (options.confirm ? actions.querySelector('.btn:not(.primary)') : accept)?.focus();
+      });
       document.addEventListener("error", (event) => {
         const image = event.target;
         if (!(image instanceof HTMLImageElement)) return;
@@ -7574,6 +7651,9 @@ function captionMeaningContext(captions, review) {
           highlight: "#fff275",
           highlightStyle: "text",
           highlightEnabled: true,
+          activeTextColor: "#ffffff",
+          wordBox: false,
+          wordBoxRadius: 6,
           highlightBlockWidth: 5,
           highlightBlockHeight: 3,
           highlightBlockScale: 1,
@@ -7713,8 +7793,11 @@ function captionMeaningContext(captions, review) {
           glow: Number(style?.glow ?? captionStyleDefaults.glow),
           glowColor: style?.glowColor || style?.color || captionStyleDefaults.glowColor,
           backgroundEnabled: !!style?.backgroundEnabled,
-          highlightStyle: style?.highlightStyle === "block" ? "block" : "text",
+          highlightStyle: style?.highlightStyle === "block" || style?.wordBox === true || style?.animation === "word-pill" ? "block" : "text",
           highlightEnabled: style?.highlightEnabled !== false,
+          activeTextColor: style?.activeTextColor || "#ffffff",
+          wordBox: style?.wordBox === true,
+          wordBoxRadius: clamp(Number(style?.wordBoxRadius ?? captionStyleDefaults.wordBoxRadius), 0, 80),
           highlightBlockWidth: clamp(Number(style?.highlightBlockWidth ?? captionStyleDefaults.highlightBlockWidth), 0, 80),
           highlightBlockHeight: clamp(Number(style?.highlightBlockHeight ?? captionStyleDefaults.highlightBlockHeight), 0, 80),
           highlightBlockScale: clamp(Number(style?.highlightBlockScale ?? captionStyleDefaults.highlightBlockScale), 0.5, 2.5),
@@ -8118,6 +8201,16 @@ function captionMeaningContext(captions, review) {
         { name: "Kapwing · 逐词显现", category: "Kapwing 动态", style: { fontFamily: "Microsoft YaHei", fontSize: 56, fontWeight: 800, color: "#ffffff", highlightEnabled: false, stroke: 4, strokeColor: "#111111", shadow: 2, shadowColor: "#000000", shadowOpacity: .75, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "typewriter", animationDuration: .24 } },
         { name: "Kapwing · 紫粉聚焦", category: "Kapwing 动态", style: { fontFamily: "Impact", fontSize: 66, fontWeight: 900, color: "#ee7ddb", highlight: "#ff8de6", highlightEnabled: true, stroke: 3, strokeColor: "#241127", shadow: 4, shadowColor: "#6e2867", shadowOpacity: .72, shadowBlur: 7, shadowDistance: 2, backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
         { name: "Kapwing · 极简淡入", category: "Kapwing 动态", style: { fontFamily: "Helvetica", fontSize: 52, fontWeight: 700, color: "#ffffff", highlightEnabled: false, stroke: 0, shadow: 4, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 7, shadowDistance: 3, backgroundEnabled: true, background: "#101318", backgroundOpacity: .62, backgroundMode: "line", backgroundWidth: 18, backgroundHeight: 8, radius: 7, animation: "fade", animationDuration: .32 } },
+        { name: "Opus 灵感 · 粉彩泡泡", category: "Opus 灵感", style: { fontFamily: "Comic Sans MS", fontSize: 58, fontWeight: 900, color: "#fff1fb", highlight: "#ff79c8", highlightEnabled: true, stroke: 5, strokeColor: "#713c6c", shadow: 4, shadowColor: "#f05cad", shadowOpacity: .78, shadowBlur: 8, shadowDistance: 2, glow: 3, glowColor: "#ff83d2", backgroundEnabled: true, background: "#4b2947", backgroundOpacity: .72, backgroundMode: "block", backgroundWidth: 24, backgroundHeight: 13, radius: 22, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus 灵感 · 玫粉斜体", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 58, fontWeight: 900, fontItalic: true, color: "#fff7fc", highlight: "#ff58ab", highlightEnabled: true, stroke: 3, strokeColor: "#34152c", shadow: 4, shadowColor: "#fb4ba6", shadowOpacity: .8, shadowBlur: 9, shadowDistance: 2, glow: 4, glowColor: "#ff69b7", backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
+        { name: "Opus 灵感 · 青色打字机", category: "Opus 灵感", style: { fontFamily: "Courier New", fontSize: 52, fontWeight: 700, color: "#ecfbff", highlight: "#2edcf2", highlightEnabled: true, stroke: 1, strokeColor: "#0b242c", shadow: 3, shadowColor: "#001116", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 2, letterSpacing: 1.2, backgroundEnabled: true, background: "#0c2831", backgroundOpacity: .84, backgroundMode: "line", backgroundWidth: 20, backgroundHeight: 9, radius: 6, animation: "typewriter", animationDuration: .24 } },
+        { name: "Opus 灵感 · 荧光描边", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, color: "#f4fff8", highlight: "#66ff8b", highlightEnabled: true, stroke: 3, strokeColor: "#0a2112", shadow: 6, shadowColor: "#4dff82", shadowOpacity: .92, shadowBlur: 12, shadowDistance: 1, glow: 9, glowColor: "#48ff7b", backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
+        { name: "Opus · Auto Caption", category: "Opus 灵感", style: { fontFamily: "Helvetica", fontSize: 54, fontWeight: 800, captionLines: 1, color: "#ffffff", highlight: "#ffd73c", highlightEnabled: true, stroke: 4, strokeColor: "#111318", shadow: 2, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "karaoke" } },
+        { name: "Opus · Pod P", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 52, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ff42d7", highlightStyle: "text", highlightEnabled: true, activeTextColor: "#ffffff", stroke: 0, shadow: 2, shadowColor: "#000000", shadowOpacity: .72, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, wordBox: false, animation: "karaoke" } },
+        { name: "Opus · Multi-line White", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 48, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, stroke: 1, strokeColor: "#111111", shadow: 3, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Multi-line Pink", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 50, fontWeight: 800, captionLines: 2, color: "#ff8bc8", highlight: "#ffd4e9", highlightEnabled: true, stroke: 2, strokeColor: "#35142a", shadow: 3, shadowColor: "#220b1a", shadowOpacity: .82, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Yellow Hook", category: "Opus 灵感", style: { fontFamily: "Impact", fontSize: 64, fontWeight: 900, captionLines: 1, textCase: "upper", color: "#ffdc37", highlight: "#ffffff", highlightEnabled: true, stroke: 6, strokeColor: "#101010", shadow: 4, shadowColor: "#000000", shadowOpacity: .9, shadowBlur: 3, shadowDistance: 4, backgroundEnabled: false, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus · White Outline", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 58, fontWeight: 900, captionLines: 1, color: "#ffffff", highlight: "#ffc653", highlightEnabled: true, stroke: 6, strokeColor: "#111111", shadow: 4, shadowColor: "#000000", shadowOpacity: .88, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
         {
           name: "粗体黑边高亮",
           category: "主流爆款",
@@ -8328,6 +8421,45 @@ function captionMeaningContext(captions, review) {
         { name: "参考字幕 · 活动亮黄重点", category: "参考视频效果", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, textCase: "upper", color: "#ffffff", highlight: "#ffe52b", highlightEnabled: true, highlightScale: 1.14, keywordMode: true, stroke: 4, strokeColor: "#080808", shadow: 0, backgroundEnabled: false, animation: "fade", captionYRatio: 0.29, captionLines: 2 } },
         { name: "参考字幕 · 祷告白字轻影", category: "参考视频效果", style: { fontFamily: "Arial", fontSize: 52, fontWeight: 600, textCase: "none", color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, highlightScale: 1, stroke: 0, strokeColor: "#000000", shadow: 2, shadowColor: "#000000", shadowOpacity: .64, shadowBlur: 4, shadowDistance: 2, backgroundEnabled: false, animation: "fade", captionYRatio: 0.82, captionLines: 2 } },
       ];
+      // Add the screenshot-derived Opus and Descript catalogue while removing
+      // only built-in duplicates. User-saved custom presets are stored separately.
+      const screenshotPresets = window.ClipAssistantCaptionEffects?.screenshotCaptionPresets || [];
+      const normalizePresetName = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9\p{L}]+/gu, "");
+      const presetVisualKey = (style = {}) => JSON.stringify([
+        String(style.fontFamily || "Arial").toLowerCase().replace(/[\s_-]+/g, ""),
+        Number(style.fontWeight || 700), !!style.fontItalic, style.textCase || "none",
+        String(style.color || "#ffffff").toLowerCase(), String(style.highlight || "#ffe14c").toLowerCase(),
+        Number(style.stroke || 0), String(style.strokeColor || "#000000").toLowerCase(),
+        style.animation || "karaoke", !!style.backgroundEnabled,
+        style.backgroundEnabled ? String(style.background || "").toLowerCase() : "",
+        !!(style.wordBox || style.highlightStyle === "block" || style.animation === "word-pill"),
+        String(style.activeTextColor || "#ffffff").toLowerCase(), Number(style.wordBoxRadius ?? 6),
+      ]);
+      const presetNames = new Set(presets.map((preset) => normalizePresetName(preset.name)));
+      const presetVisualKeys = new Set(presets.map((preset) => presetVisualKey(preset.style)));
+      for (const sourcePreset of screenshotPresets) {
+        if (!sourcePreset?.name || !sourcePreset.style) continue;
+        if (sourcePreset.name === "没有字幕") continue;
+        const nameKey = normalizePresetName(sourcePreset.name);
+        if (presetNames.has(nameKey)) continue;
+        let style = { ...sourcePreset.style };
+        if (sourcePreset.name === "Pod P") {
+          // Pod P is white lettering with a recolorable active word, without a line plate.
+          style = { ...style, fontFamily: "Arial", fontSize: 52, fontWeight: 700,
+            color: "#ffffff", highlight: "#ff42d7", highlightStyle: "text", wordBox: false,
+            activeTextColor: "#ffffff", textCase: "none", animation: "karaoke", backgroundEnabled: false, stroke: 0 };
+        }
+        const visualKey = presetVisualKey(style);
+        if (presetVisualKeys.has(visualKey)) continue;
+        const isOpus = String(sourcePreset.category || "").startsWith("Opus");
+        presets.push({
+          name: sourcePreset.name,
+          category: isOpus ? "Opus 灵感" : "Descript 灵感",
+          style: { ...style, highlightStyle: style.highlightStyle || (style.wordBox ? "block" : "text") },
+        });
+        presetNames.add(nameKey);
+        presetVisualKeys.add(visualKey);
+      }
       presets.sort((left, right) => Number(right.category === "参考视频效果") - Number(left.category === "参考视频效果"));
       const captionAnimations = [
         ["卡拉OK高亮", "karaoke"],
@@ -8562,7 +8694,7 @@ function captionMeaningContext(captions, review) {
         for (const [day, projects] of groups.entries()) {
           template.innerHTML = `<section class="projectday"><div class="projectdayhead"><span>📁 ${escapeHtml(day)}</span><span class="small">${projects.length} 个工程</span></div><div class="projectdaygrid">${projects.map(
             (item) =>
-            `<div class="projectcard" data-project-id="${item.id}" tabindex="0">${homeSelectionMode ? `<input type="checkbox" data-select-project="${item.id}" aria-label="选择 ${escapeHtml(item.name)}" style="position:absolute;top:10px;left:10px;z-index:3;width:18px;height:18px;accent-color:#df6666">` : `<button type="button" class="projectrename" data-rename-project="${item.id}" title="重命名工程" aria-label="重命名工程">✎</button><button type="button" class="projectdelete" data-delete-project="${item.id}" title="删除工程" aria-label="删除工程">×</button>`}<div class="projectthumb">${item.thumbnailUrl ? `<img loading="lazy" decoding="async" src="${escapeHtml(item.thumbnailUrl)}" alt="工程预览" data-hide-on-error>` : escapeHtml(item.ratio || "9:16")}</div><b class="ellipsis" title="${escapeHtml(item.name || "未命名工程")}">${escapeHtml(item.name || "未命名工程")}</b><div class="projectmeta ellipsis">${escapeHtml(item.videoName || "尚未导入视频")}</div><div class="projectmeta">更新于 ${projectDate(item.updatedAt)}</div></div>`,
+            `<div class="projectcard" data-project-id="${escapeHtml(item.id)}" tabindex="0">${homeSelectionMode ? `<input type="checkbox" data-select-project="${escapeHtml(item.id)}" aria-label="选择 ${escapeHtml(item.name)}" style="position:absolute;top:10px;left:10px;z-index:3;width:18px;height:18px;accent-color:#df6666">` : `<button type="button" class="projectrename" data-rename-project="${escapeHtml(item.id)}" title="重命名工程" aria-label="重命名工程">✎</button><button type="button" class="projectdelete" data-delete-project="${escapeHtml(item.id)}" title="删除工程" aria-label="删除工程">×</button>`}<div class="projectthumb">${item.thumbnailUrl ? `<img loading="lazy" decoding="async" src="${escapeHtml(item.thumbnailUrl)}" alt="工程预览" data-hide-on-error>` : escapeHtml(item.ratio || "9:16")}</div><b class="ellipsis" title="${escapeHtml(item.name || "未命名工程")}">${escapeHtml(item.name || "未命名工程")}</b><div class="projectmeta ellipsis">${escapeHtml(item.videoName || "尚未导入视频")}</div><div class="projectmeta">更新于 ${projectDate(item.updatedAt)}</div></div>`,
           ).join("")}</div></section>`;
           fragment.appendChild(template.content.firstElementChild);
         }
@@ -8600,6 +8732,7 @@ function captionMeaningContext(captions, review) {
       }
       let projectSessionRevision = 0;
       function resetEditorState() {
+        unloadEditorMedia();
         projectSessionRevision += 1;
         Object.assign(state, {
           video: null,
@@ -12243,7 +12376,11 @@ function addLibraryAsset(media, kind) {
           const unresolved=result.results.filter(row => !row.replacement);
           const summary=`已关联 ${matched.length} 个素材，未匹配 ${unresolved.length} 个。`;
           toast(summary);
-          if(unresolved.length) alert(summary+'\n'+unresolved.map(row => `${row.name}：${row.status === 'ambiguous' ? '多个同名候选，请选择更具体的文件夹' : row.status === 'invalid' ? row.error : '未找到名称及大小匹配的文件'}`).join('\n'));
+          if (unresolved.length) {
+            await window.showAppDialog('素材重新关联', summary + '\n' + unresolved.map(row =>
+              `${row.name}：${row.status === 'ambiguous' ? '多个同名候选，请选择更具体的文件夹' : row.status === 'invalid' ? row.error : '未找到名称及大小匹配的文件'}`
+            ).join('\n'));
+          }
           return matched.length > 0;
         } catch (error) {
           toast(`重新关联失败：${error.message}`);
@@ -14156,22 +14293,31 @@ function captionTextLayout() {
             const selected = style.keywordMode === true
               ? highlightOn && word.emphasis === true
               : highlightOn && status === "active";
+            const wordBlock = style.highlightStyle === "block" || style.wordBox === true || animation === "word-pill";
             const color = selected ? active : fill;
             const wordScale = selected
               ? clamp(Number(style.highlightScale ?? 1), 1, 1.5)
               : 1;
         const scrollHighlight = scrolling && status === "active" && highlightOn;
-            if ((animation === "word-pill" && status === "active") || scrollHighlight) {
+            if ((selected && wordBlock) || scrollHighlight) {
               ctx.save();
               ctx.shadowColor = "transparent";
               ctx.fillStyle = scrollHighlight ? (style.scrollHighlightBackground || "#111111") : active;
+              const paddingX = layout.fontSize * clamp(Number(style.highlightBlockWidth ?? 5), 0, 80) / 100;
+              const paddingY = layout.fontSize * clamp(Number(style.highlightBlockHeight ?? 3), 0, 80) / 100;
+              const boxScale = clamp(Number(style.highlightBlockScale ?? 1), 0.5, 2.5);
+              const boxWidth = (word.width + paddingX * 2) * boxScale;
+              const boxHeight = (layout.fontSize + paddingY * 2) * boxScale;
+              const boxX = word.x + word.width / 2 - boxWidth / 2 + Number(style.highlightBlockX || 0) * scale;
+              const boxY = word.y + layout.fontSize / 2 - boxHeight / 2 + Number(style.highlightBlockY || 0) * scale;
+              const wordRadius = Number(style.wordBoxRadius ?? style.highlightBlockRadius ?? 4) * scale;
               fillCaptionRoundRect(
                 ctx,
-                word.x - layout.fontSize * 0.08,
-                word.y + layout.fontSize * 0.06,
-                word.width + layout.fontSize * 0.16,
-                layout.fontSize * 1.02,
-                layout.fontSize * 0.22,
+                boxX,
+                boxY,
+                boxWidth,
+                boxHeight,
+                Math.min(wordRadius, boxHeight / 2),
               );
               ctx.restore();
             }
@@ -14192,7 +14338,7 @@ function captionTextLayout() {
             ctx.fillStyle =
               scrollHighlight
                 ? (style.scrollHighlightText || "#ffffff")
-                : animation === "word-pill" && status === "active" ? "#101010" : color;
+                : selected && wordBlock ? (style.activeTextColor || "#ffffff") : color;
             ctx.fillText(word.display, word.x, word.y + baseline);
             ctx.restore();
           }
@@ -14229,6 +14375,16 @@ function captionTextLayout() {
             style.color,
             style.highlight,
             style.highlightEnabled,
+            style.highlightStyle,
+            style.activeTextColor,
+            style.wordBox,
+            style.wordBoxRadius,
+            style.highlightBlockWidth,
+            style.highlightBlockHeight,
+            style.highlightBlockScale,
+            style.highlightBlockX,
+            style.highlightBlockY,
+            style.highlightBlockRadius,
             style.highlightScale,
             style.keywordMode,
             style.stroke,
@@ -15948,7 +16104,6 @@ function assignOverlapLanes(items = []) {
               .join("")
           : `<span class="clipname ellipsis"${type === "review" ? reviewAction === "missing" ? ` data-focus-issue="${escapeHtml(c.issueId || c.id)}"` : reviewAction === "insert" ? ` data-insert-review="${escapeHtml(c.id)}" title="点击查看并确认这段文案外口播"` : ` data-cut-review="${escapeHtml(c.id)}"` : ""}>${escapeHtml(displayText)}</span>`;
         const actionClass = type === "review" ? ` ${reviewAction}` : "";
-        const reviewHit = type==='caption' ? ' data-caption-details="'+escapeHtml(c.id)+'"' : '';
         const inner = type === "caption" || type === "review"
           ? `<span class="clip-sticky">${captionWords}</span>`
           : `<span class="clip-sticky">${captionWords}</span>`;
@@ -15956,7 +16111,7 @@ function assignOverlapLanes(items = []) {
           ? `<span class="solo-kept-mark" style="position:absolute;left:0;top:0;bottom:0;width:2px;background:#4ade80;border-radius:1px;z-index:2"></span>`
           : "";
         const durationMark = ["videolayer", "image"].includes(type) ? clipDurationMarkup(c) : "";
-        return `<div class="clip ${escapeHtml(visualType)}${issueClass}${actionClass}${narrow} ${isSelected(type, c.id) ? "selected" : ""}" data-type="${escapeHtml(type)}" data-id="${escapeHtml(c.id)}" data-track-id="${escapeHtml(c.trackId || (type === "review" ? "review" : type))}"${reviewHit}${type === "review" ? "" : ` title="${escapeHtml(displayText)}"`} style="${clipGeometryStyle(c, lane, laneCount)}"><i class="trim-handle start" data-trim="start"></i>${soloMark}${inner}${durationMark}${replace}<i class="trim-handle end" data-trim="end"></i></div>`;
+        return `<div class="clip ${escapeHtml(visualType)}${issueClass}${actionClass}${narrow} ${isSelected(type, c.id) ? "selected" : ""}" data-type="${escapeHtml(type)}" data-id="${escapeHtml(c.id)}" data-track-id="${escapeHtml(c.trackId || (type === "review" ? "review" : type))}"${type === "review" ? "" : ` title="${escapeHtml(displayText)}"`} style="${clipGeometryStyle(c, lane, laneCount)}"><i class="trim-handle start" data-trim="start"></i>${soloMark}${inner}${durationMark}${replace}<i class="trim-handle end" data-trim="end"></i></div>`;
       }
       const waveformViewportCache = new WeakMap();
       function waveformViewportCovered(canvas, left, right, height, scrollOnly) {
@@ -16543,9 +16698,12 @@ function renderIssues() {
       function renderPresetCard(p, i, isCustom = false) {
         p = {...p, style:window.ClipAssistantPresetSafety.sanitizePresetStyle(p.style)};
         const bg = p.style.backgroundEnabled ? (p.style.background || "#131922") : "transparent";
+        const wordBlock = p.style.highlightStyle === "block" || p.style.wordBox === true || p.style.animation === "word-pill";
         const strokePx = Math.min(3, Math.max(0, Number(p.style.stroke || 0)));
         const strokeCss = strokePx > 0 ? `-webkit-text-stroke:${strokePx}px ${p.style.strokeColor || "#000"};paint-order:stroke fill;` : "";
         const shadowCss = Number(p.style.shadow || 0) > 0 ? `filter:drop-shadow(0 2px 4px rgba(0,0,0,0.85));` : "";
+        const glowAmount = Math.min(18, Math.max(0, Number(p.style.glow || 0) * 2));
+        const glowCss = glowAmount > 0 ? `text-shadow:0 0 ${glowAmount}px ${p.style.glowColor || p.style.highlight || "#ffffff"};` : "";
         const previewText = p.style.keywordMode === true
           ? `<span class="word">AND</span><span class="word active">EVEN</span><span class="word">FROM</span>`
           : p.style.textCase === "none"
@@ -16556,7 +16714,7 @@ function renderIssues() {
           : "";
         return `<button class="preset" data-preset="${i}" title="${escapeHtml(p.name)}">
           ${customActions}
-          <span class="captionobject anim-enter" data-animation="${escapeHtml(p.style.animation || "fade")}" style="--active:${p.style.highlight || "#ffd21f"};font-family:'${p.style.fontFamily || "Helvetica"}',sans-serif;font-weight:${p.style.fontWeight || 700};color:${presetPreviewColor(p.style, i)};-webkit-text-stroke:${Math.min(3, Math.max(0, Number(p.style.stroke || 0)) * 2)}px ${presetPreviewStroke(p.style, i)};paint-order:stroke fill;${shadowCss}background:${bg};padding:3px 6px;border-radius:${Math.min(16, p.style.radius || 0)}px">
+          <span class="captionobject anim-enter" data-animation="${escapeHtml(p.style.animation || "fade")}" data-highlight-style="${wordBlock ? "block" : "text"}" style="--active:${p.style.highlight || "#ffd21f"};--active-text:${p.style.activeTextColor || "#ffffff"};--word-box-radius:${Math.min(16, p.style.wordBoxRadius ?? p.style.highlightBlockRadius ?? 6)}px;font-family:'${p.style.fontFamily || "Helvetica"}',sans-serif;font-style:${p.style.fontItalic ? "italic" : "normal"};font-weight:${p.style.fontWeight || 700};color:${presetPreviewColor(p.style, i)};-webkit-text-stroke:${Math.min(3, Math.max(0, Number(p.style.stroke || 0)) * 2)}px ${presetPreviewStroke(p.style, i)};paint-order:stroke fill;${shadowCss}${glowCss}background:${bg};padding:3px 6px;border-radius:${Math.min(16, p.style.radius || 0)}px">
             ${previewText}
           </span>
           <span class="small ellipsis">${escapeHtml(p.name)}</span>
@@ -16564,10 +16722,19 @@ function renderIssues() {
       }
       function renderPresets() {
         const customHtml = customPresets.map((p, i) => renderPresetCard(p, i, true)).join("");
-        const systemHtml = presets.map((p, i) => renderPresetCard(p, customPresets.length + i, false)).join("");
+        const indexedPresets = presets.map((p, i) => ({ preset: p, index: i }));
+        const opusPresets = indexedPresets.filter(({ preset }) => preset.category === "Opus 灵感");
+        const descriptPresets = indexedPresets.filter(({ preset }) => preset.category === "Descript 灵感");
+        const opusHtml = opusPresets.map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false)).join("");
+        const systemHtml = indexedPresets
+          .filter(({ preset }) => preset.category !== "Opus 灵感" && preset.category !== "Descript 灵感")
+          .map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false))
+          .join("");
         $("presetList").innerHTML = `
           <div class="preset-group-title">🎨 我的自定义模板 (${customPresets.length})</div>
           <div class="preset-grid">${customHtml || '<div class="small" style="grid-column:1/-1;color:var(--muted);padding:8px 4px">暂无自定义模板，可在右侧调整属性后点击下方按钮保存。</div>'}</div>
+          ${opusHtml ? `<div class="preset-group-title" style="margin-top:12px">🎬 Opus 风格灵感 (${opusPresets.length})</div><div class="preset-grid">${opusHtml}</div>` : ""}
+          ${descriptPresets.length ? `<div class="preset-group-title" style="margin-top:12px">✍️ Descript 字幕样式 (${descriptPresets.length})</div><div class="preset-grid">${descriptPresets.map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false)).join("")}</div>` : ""}
           <div class="preset-group-title" style="margin-top:12px">🌟 精选预设</div>
           <div class="preset-grid">${systemHtml}</div>
         `;
@@ -16698,6 +16865,8 @@ function renderIssues() {
           $("fontColor").value = s.color || "#ffffff";
           $("highlightColor").value = s.highlight || "#ffd21f";
           $("highlightEnabled").checked = s.highlightEnabled !== false;
+          $("highlightPresentation").value = s.highlightStyle === "block" || s.wordBox === true || s.animation === "word-pill" ? "block" : "text";
+          $("activeTextColor").value = s.activeTextColor || "#ffffff";
           syncCaptionMotionControls(s);
           $("strokeColor").value = s.strokeColor || "#000000";
           $("stroke").value = s.stroke || 0;
@@ -22535,13 +22704,32 @@ function persistedMediaItem(item, preserveWaveform = false) {
         renderExportHardwareStatus();
         return cachedExportHardware;
       }
+      function updateExportProgressIndicator(label, visible = true) {
+        const button = $("showExportProgress");
+        if (!button) return;
+        button.hidden = !visible;
+        button.textContent = label || "";
+        button.title = label || "查看导出进度";
+      }
+      function showExportProgressPanel() {
+        const modal = $("exportModal");
+        if (!modal) return;
+        modal.classList.add("on");
+        modal.classList.toggle("background-mode", !!state.exportJobId);
+      }
       async function openExportSettings() {
+        if (state.exportJobId) {
+          showExportProgressPanel();
+          return;
+        }
         if (!state.video) {
           toast("请先导入视频");
           return;
         }
         $("exportName").value =
           `${state.video.name.replace(/\.[^.]+$/, "")}-Edited`;
+        $("exportCaptionOnly").checked = false;
+        syncCaptionOnlyExportControls();
         restoreExportDevice();
         await restoreAllExportPreferences();
         updateExportSummary();
@@ -22550,7 +22738,7 @@ function persistedMediaItem(item, preserveWaveform = false) {
         loadExportHardware().then(() => updateExportSummary());
       }
       function exportSettingsDimensions() {
-        if ($("exportQuality").value === "rf") return [1080, 1920];
+        if (!$("exportCaptionOnly").checked && $("exportQuality").value === "rf") return [1080, 1920];
         const resolution = $("exportResolution").value;
         return resolution === "current"
           ? [state.width, state.height]
@@ -22623,20 +22811,69 @@ function persistedMediaItem(item, preserveWaveform = false) {
         // would silently skip them, so UI exports always go through encoding.
         return false;
       }
+      function visibleCaptionExportItems() {
+        return (state.captions || []).filter((item) =>
+          String(item.text || "").trim() &&
+          state.trackVisibility[item.trackId || "caption"] !== false,
+        );
+      }
+      function captionExportContentEnd() {
+        return visibleCaptionExportItems().reduce(
+          (end, item) => Math.max(end, Number(item.end || 0)),
+          0,
+        );
+      }
+      function syncCaptionOnlyExportControls() {
+        const enabled = $("exportCaptionOnly").checked;
+        for (const [id, value] of [
+          ["exportFormat", "mov"],
+          ["exportCodec", "prores4444"],
+          ["exportResolution", "current"],
+        ]) {
+          const select = $(id);
+          if (enabled) {
+            if (select.dataset.captionOnlyOriginalValue === undefined)
+              select.dataset.captionOnlyOriginalValue = select.value;
+            select.value = value;
+          } else if (select.dataset.captionOnlyOriginalValue !== undefined) {
+            select.value = select.dataset.captionOnlyOriginalValue;
+            delete select.dataset.captionOnlyOriginalValue;
+          }
+          select.disabled = enabled;
+        }
+        $("exportCodec").querySelector('option[value="prores4444"]').hidden = !enabled;
+        for (const id of [
+          "exportBitrate", "exportQuality", "exportColorSpace", "exportUseGpu", "exportUseCpu", "refreshExportHardware",
+        ]) $(id).disabled = enabled;
+        for (const id of ["exportBitrateField", "exportQualityField", "exportColorSpaceField", "exportHardwareField"])
+          $(id).style.display = enabled ? "none" : "";
+        $("exportCaptionOnlyNote").hidden = !enabled;
+        $("exportNormalModeNote").hidden = enabled;
+      }
       function updateExportSummary() {
         if (!state.video) return;
-        const rfMode = $("exportQuality").value === "rf";
+        syncCaptionOnlyExportControls();
+        const captionOnly = $("exportCaptionOnly").checked,
+          rfMode = !captionOnly && $("exportQuality").value === "rf";
         $("exportRfControl").style.display = rfMode ? "block" : "none";
         $("exportRfOut").textContent = `${Number($("exportRf").value || 24)} RF`;
         if (rfMode) {
           $("exportResolution").value = "1080x1920";
           $("exportResolution").disabled = true;
         } else {
-          $("exportResolution").disabled = false;
+          $("exportResolution").disabled = captionOnly;
         }
         const rate = selectedExportSpeed();
-        const duration = exportContentEnd($("exportFormat").value === "mp3") / (Number.isFinite(rate) && rate >= 1 ? rate : 1);
+        const duration = (captionOnly
+          ? captionExportContentEnd()
+          : exportContentEnd($("exportFormat").value === "mp3")) /
+          (Number.isFinite(rate) && rate >= 1 ? rate : 1);
         $("exportDurationText").textContent = formatTime(duration, false);
+        if (captionOnly) {
+          $("exportModeText").textContent = "仅字幕 · MOV ProRes 4444 · 透明背景";
+          $("exportSizeText").textContent = "文件较大 · 随分辨率、帧率和字幕内容变化";
+          return;
+        }
         const smartCopy = projectCanSmartRemux();
         const rfHevc = $("exportCodec").value === "hevc" ||
           ($("exportCodec").value === "source" && /hevc|h265/.test(String(state.video?.videoCodec || "").toLowerCase())) ||
@@ -22674,6 +22911,65 @@ function persistedMediaItem(item, preserveWaveform = false) {
             audioMbps = $("exportFormat").value === "mp3" ? 0.192 : 0.192,
             bytes = duration * (videoMbps + audioMbps) * 1_000_000 / 8;
           $("exportSizeText").textContent = `约 ${formatFileSize(bytes)}`;
+        }
+      }
+      async function startAndWaitForExportJob(config, summary) {
+        const { jobId } = await nativeCall("startExport", config);
+        state.exportJobId = jobId;
+        state.exportBackend = String(jobId || "").startsWith("mlt_") ? "mlt" : "legacy";
+        state.exportProjectId = state.projectId || "";
+        $("backgroundExport").hidden = false;
+        $("exportModal").classList.add("background-mode");
+        updateExportProgressIndicator("导出 0%");
+        $("exportSummary").textContent = summary;
+        $("exportBar").parentElement?.classList.add("waiting");
+        while (true) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          const status = await nativeCall("exportStatus", jobId);
+          const elapsed = Math.max(0, Number(status.elapsed || 0));
+          const clock = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
+          $("exportBar").style.width = `${Math.max(2, (status.progress || 0) * 100)}%`;
+          updateExportProgressIndicator(`导出 ${Math.round((status.progress || 0) * 100)}%`);
+          $("exportBar").parentElement?.classList.toggle(
+            "waiting",
+            ["queued", "exporting", "preparing"].includes(status.state) && (status.progress || 0) < 0.18,
+          );
+          if (["queued", "exporting", "preparing"].includes(status.state)) {
+            let text = status.message ||
+              `正在导出 ${Math.round((status.progress || 0) * 100)}%${status.encoderLabel ? ` · ${status.encoderLabel}` : ""}`;
+            text = /已用 \d+:\d+/.test(text)
+              ? text.replace(/已用 \d+:\d+/, `已用 ${clock}`)
+              : `${text} · 已用 ${clock}`;
+            $("exportStatus").textContent = text;
+          } else {
+            $("exportStatus").textContent = status.state;
+          }
+          if (status.state === "completed") {
+            $("exportStatus").textContent = status.message ||
+              (status.encoderLabel ? `导出完成 · ${status.encoderLabel}` : "导出完成");
+            $("revealExport").style.display = "inline-block";
+            $("cancelExport").textContent = "关闭";
+            $("revealExport").onclick = () => window.native.revealFile(status.outputPath);
+            state.exportJobId = "";
+            state.exportBackend = "";
+            state.exportProjectId = "";
+            $("backgroundExport").hidden = true;
+            updateExportProgressIndicator("导出完成");
+            resetExportSpeed();
+            return;
+          }
+          if (status.state === "cancelled") {
+            $("exportStatus").textContent = "已取消导出";
+            $("cancelExport").textContent = "关闭";
+            state.exportJobId = "";
+            state.exportBackend = "";
+            state.exportProjectId = "";
+            $("backgroundExport").hidden = true;
+            updateExportProgressIndicator("导出已取消");
+            resetExportSpeed();
+            return;
+          }
+          if (status.state === "failed") throw new Error(status.error);
         }
       }
       function formatFileSize(bytes) {
@@ -23004,33 +23300,42 @@ function persistedMediaItem(item, preserveWaveform = false) {
           const issue = blocked[0];
           toast(`有 ${blocked.length} 处经文差异，请自行核对；不影响导出。`);
         }
-          const format = $("exportFormat").value,
-            resolution = $("exportQuality").value === "rf" ? "1080x1920" : $("exportResolution").value;
+          const captionOnly = $("exportCaptionOnly").checked,
+            format = captionOnly ? "mov" : $("exportFormat").value,
+            resolution = !captionOnly && $("exportQuality").value === "rf" ? "1080x1920" : $("exportResolution").value;
           let width = state.width,
             height = state.height;
           if (resolution !== "current")
             [width, height] = resolution.split("x").map(Number);
-          const exportDuration = exportContentEnd(format === "mp3");
+          if (captionOnly) {
+            width = Math.max(2, Math.round(Number(width || 1080) / 2) * 2);
+            height = Math.max(2, Math.round(Number(height || 1920) / 2) * 2);
+          }
+          const exportDuration = captionOnly ? captionExportContentEnd() : exportContentEnd(format === "mp3");
           if (exportDuration <= 0.04) {
-            showExportSettingsFeedback("没有可见素材可以导出；请检查轨道眼睛开关");
+            showExportSettingsFeedback(captionOnly
+              ? "没有可导出的可见字幕；请检查字幕轨道内容和眼睛开关。"
+              : "没有可见素材可以导出；请检查轨道眼睛开关");
             return;
           }
           const candidateItems = [state.video, ...state.libraryAssets, ...state.videoLayers, ...state.images, ...state.audioAssets].filter(Boolean);
           const candidatePaths = [...new Set(candidateItems.flatMap((item) => [item.path, item.originalPath]).filter(Boolean))];
-          const availability = await nativeCall("assetAvailability", candidatePaths);
+          const availability = captionOnly ? [] : await nativeCall("assetAvailability", candidatePaths);
           const availablePaths = new Set((availability || []).filter((item) => item.exists).map((item) => item.path));
           const linkedLibraryAsset = (item) => state.libraryAssets.find((asset) => asset.id && [item?.libraryId, item?.sourceMediaId, item?.id].includes(asset.id));
           const resolvedPath = (item) => [item?.path, item?.originalPath, linkedLibraryAsset(item)?.path, linkedLibraryAsset(item)?.originalPath].filter(Boolean).find((candidate) => availablePaths.has(candidate)) || "";
           const hasMainTimeline = mainClips().length > 0;
           const mainLibraryAsset = state.libraryAssets.find((asset) => asset.id && [state.video?.libraryId, state.video?.id].includes(asset.id));
           const mainSourcePath = resolvedPath(state.video) || resolvedPath(mainLibraryAsset);
-          if (hasMainTimeline && !mainSourcePath) {
+          if (!captionOnly && hasMainTimeline && !mainSourcePath) {
             showExportSettingsFeedback("主视频时间线的源文件找不到。请在素材区右键该视频，选择对应文件重新关联后再导出。");
             return;
           }
           const noMainVideoSource = !hasMainTimeline;
-          const exportSourcePath = mainSourcePath || state.videoLayers.map(resolvedPath).find(Boolean) || "";
-          if (!exportSourcePath) {
+          const exportSourcePath = captionOnly
+            ? (state.video?.path || "")
+            : mainSourcePath || state.videoLayers.map(resolvedPath).find(Boolean) || "";
+          if (!captionOnly && !exportSourcePath) {
             showExportSettingsFeedback("工程里没有可读取的视频源。请重新关联时间线里的视频素材后再导出。");
             return;
           }
@@ -23064,6 +23369,36 @@ function persistedMediaItem(item, preserveWaveform = false) {
           $("exportModal").classList.add("on");
           $("cancelExport").textContent = "取消导出";
           $("exportBar").style.width = "0";
+          $("revealExport").style.display = "none";
+          if (captionOnly) {
+            $("exportStatus").textContent = "正在按预览渲染字幕…";
+            let rendered;
+            try {
+              rendered = await rasterizeCaptionsForExport();
+            } catch (error) {
+              throw new Error(`字幕渲染失败：${error.message || error}`);
+            }
+            const captionRasters = rendered?.images || [];
+            if (!captionRasters.length) throw new Error("没有可渲染的可见字幕，请检查字幕轨道和眼睛开关。");
+            const captionOnlyConfig = {
+              captionOnly: true,
+              inputPath: exportSourcePath,
+              outputPath: output,
+              format: "mov",
+              width,
+              height,
+              fps,
+              outputDuration: exportDuration,
+              exportSpeed,
+              images: captionRasters,
+              captionRasterDirectory: rendered.directory || "",
+            };
+            await startAndWaitForExportJob(
+              captionOnlyConfig,
+              `${width}×${height} · ${fps} fps · MOV · ProRes 4444 透明通道 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`,
+            );
+            return;
+          }
           $("exportStatus").textContent = "正在检查音频修复参数…";
           await ensureAudioFxHumAnalysis(true);
           $("exportStatus").textContent = "正在按预览渲染字幕…";
@@ -23076,7 +23411,6 @@ function persistedMediaItem(item, preserveWaveform = false) {
           } catch (error) {
             console.warn("字幕预览渲染失败，回退 ASS", error);
           }
-          $("revealExport").style.display = "none";
           let mainAudioPath = "";
           let mainAudioFxPreRendered = false;
           const isDenoiseActive = !!(state.denoiseEnabled && Number(state.denoise?.strength || 0) > 0.01);
@@ -23333,62 +23667,22 @@ function persistedMediaItem(item, preserveWaveform = false) {
             ),
             quality: "high",
           };
-          const { jobId } = await nativeCall("startExport", config);
-          state.exportJobId = jobId;
-          $("exportSummary").textContent =
-            format === "mp3"
-              ? `MP3 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`
-              : `${width}×${height} · ${fps} fps · ${$("exportCodec").selectedOptions[0].textContent} · ${bitrate} · ${$("exportColorSpace").selectedOptions[0].textContent} · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`;
-          $("exportBar").parentElement?.classList.add("waiting");
-          while (true) {
-            await new Promise((r) => setTimeout(r, 200));
-            const s = await nativeCall("exportStatus", jobId);
-            const elapsed = Math.max(0, Number(s.elapsed || 0));
-            const clock = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
-            $("exportBar").style.width = `${Math.max(2, (s.progress || 0) * 100)}%`;
-            $("exportBar").parentElement?.classList.toggle(
-              "waiting",
-              (s.state === "queued" || s.state === "exporting" || s.state === "preparing") && (s.progress || 0) < 0.18,
-            );
-            if (s.state === "queued" || s.state === "exporting" || s.state === "preparing") {
-              let text =
-                s.message ||
-                `正在导出 ${Math.round((s.progress || 0) * 100)}%${s.encoderLabel ? ` · ${s.encoderLabel}` : ""}`;
-              text = /已用 \d+:\d+/.test(text)
-                ? text.replace(/已用 \d+:\d+/, `已用 ${clock}`)
-                : `${text} · 已用 ${clock}`;
-              $("exportStatus").textContent = text;
-            } else {
-              $("exportStatus").textContent = s.state;
-            }
-            if (s.state === "completed") {
-              $("exportStatus").textContent = s.message || (s.encoderLabel
-                ? `导出完成 · ${s.encoderLabel}`
-                : "导出完成");
-              $("revealExport").style.display = "inline-block";
-              $("cancelExport").textContent = "关闭";
-              $("revealExport").onclick = () =>
-                window.native.revealFile(s.outputPath);
-              state.exportJobId = "";
-              resetExportSpeed();
-              break;
-            }
-            if (s.state === "cancelled") {
-              $("exportStatus").textContent = "已取消导出";
-              $("cancelExport").textContent = "关闭";
-              state.exportJobId = "";
-              resetExportSpeed();
-              break;
-            }
-            if (s.state === "failed") throw new Error(s.error);
-          }
+          const summary = format === "mp3"
+            ? `MP3 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`
+            : `${width}×${height} · ${fps} fps · ${$("exportCodec").selectedOptions[0].textContent} · ${bitrate} · ${$("exportColorSpace").selectedOptions[0].textContent} · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`;
+          await startAndWaitForExportJob(config, summary);
         } catch (e) {
           chooseButton.disabled = false;
           chooseButton.textContent = originalChooseText;
           state.exportJobId = "";
+          state.exportBackend = "";
+          state.exportProjectId = "";
           resetExportSpeed();
           $("cancelExport").textContent = "关闭";
           $("exportStatus").textContent = e.message;
+          $("backgroundExport").hidden = true;
+          $("exportModal").classList.remove("background-mode");
+          updateExportProgressIndicator("导出失败");
           showExportSettingsFeedback(e.message || "导出失败，请重试");
           toast(e.message);
         }
@@ -24057,6 +24351,7 @@ function persistedMediaItem(item, preserveWaveform = false) {
       $("exportSettingsCancel").onclick = () =>
         $("exportSettingsModal").classList.remove("on");
       $("exportSettingsConfirm").onclick = exportVideo;
+      $("exportCaptionOnly").onchange = updateExportSummary;
       $("exportSpeedMode").onchange = () => {
         $("exportSpeedValue").disabled = $("exportSpeedMode").value !== "custom";
         updateExportSummary();
@@ -26428,6 +26723,8 @@ function scaleTimelineClipGeometry(ratio) {
         "fontColor",
         "highlightColor",
         "highlightEnabled",
+        "highlightPresentation",
+        "activeTextColor",
         "strokeColor",
         "stroke",
         "shadowColor",
@@ -26463,6 +26760,10 @@ function scaleTimelineClipGeometry(ratio) {
           s.highlight = $("highlightColor").value;
           s.highlightColor = $("highlightColor").value;
           s.highlightEnabled = $("highlightEnabled").checked;
+          s.highlightStyle = $("highlightPresentation").value === "block" ? "block" : "text";
+          s.wordBox = s.highlightStyle === "block";
+          if (s.highlightStyle === "text" && s.animation === "word-pill") s.animation = "karaoke";
+          s.activeTextColor = $("activeTextColor").value || "#ffffff";
           s.strokeColor = $("strokeColor").value;
           s.stroke = Number($("stroke").value);
           s.shadowColor = $("shadowColor").value;
@@ -26767,17 +27068,21 @@ function scaleTimelineClipGeometry(ratio) {
           e.stopPropagation();
           const customIdx = Number(delBtn.dataset.delPreset);
           const target = customPresets[customIdx];
-          if (target && confirm(`确定要永久删除自定义模板「${target.name}」吗？`)) {
-            nativeCall("deleteCaptionPreset", { id: target.id })
-              .then(() => {
-                customPresets.splice(customIdx, 1);
-                try {
-                  localStorage.setItem("clipassistant_custom_caption_presets", JSON.stringify(customPresets));
-                } catch (err) {}
-                renderPresets();
-                toast("自定义模板已永久删除");
-              })
-              .catch((error) => toast(`删除失败：${error.message}`));
+          if (target) {
+            window.showAppDialog('删除字幕模板', `确定要永久删除自定义模板「${target.name}」吗？`, { confirm: true })
+              .then((confirmed) => {
+                if (!confirmed) return;
+                nativeCall("deleteCaptionPreset", { id: target.id })
+                  .then(() => {
+                    customPresets.splice(customIdx, 1);
+                    try {
+                      localStorage.setItem("clipassistant_custom_caption_presets", JSON.stringify(customPresets));
+                    } catch (err) {}
+                    renderPresets();
+                    toast("自定义模板已永久删除");
+                  })
+                  .catch((error) => toast(`删除失败：${error.message}`));
+              });
           }
           return;
         }
@@ -27707,14 +28012,28 @@ function registerFontFace(font) {
         )
           $("exportModal").classList.remove("on");
       };
+      $("showExportProgress").onclick = showExportProgressPanel;
+      $("backgroundExport").onclick = () => $("exportModal").classList.remove("on");
+      document.addEventListener("pointerdown", (event) => {
+        const modal = $("exportModal");
+        if (!modal?.classList.contains("on") || !modal.classList.contains("background-mode")) return;
+        if (event.target.closest?.("#showExportProgress")) return;
+        if (modal.querySelector(".dialog")?.contains(event.target)) return;
+        modal.classList.remove("on");
+      }, true);
       $("cancelExport").onclick = async () => {
         if (state.exportJobId) {
           try {
             await nativeCall("cancelExport", state.exportJobId);
           } catch {}
           state.exportJobId = "";
+          state.exportBackend = "";
+          state.exportProjectId = "";
+          $("backgroundExport").hidden = true;
+          $("exportModal").classList.remove("background-mode");
           $("exportStatus").textContent = "已取消导出";
           $("cancelExport").textContent = "关闭";
+          updateExportProgressIndicator("导出已取消");
           return;
         }
         $("exportModal").classList.remove("on");
@@ -30401,26 +30720,6 @@ function showCaptionDetails(caption) {
   dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();}});
   dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);dialog.showModal();
 }
-
-let captionDetailPress=null;
-$('timelineContent').addEventListener('pointerdown',event=>{
-  const clip=event.target.closest('.clip[data-type="caption"][data-caption-details]');
-  captionDetailPress=clip && event.button===0 && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && editTool!=="blade" && !event.target.closest('[data-trim]')
-    ? {id:clip.dataset.id,pointerId:event.pointerId,x:event.clientX,y:event.clientY} : null;
-},true);
-window.addEventListener('pointerup',event=>{
-  const press=captionDetailPress;
-  if(!press || press.pointerId!==event.pointerId)return;
-  captionDetailPress=null;
-  if(Math.hypot(event.clientX-press.x,event.clientY-press.y)>5)return;
-  window.setTimeout(()=>{
-    const caption=state.captions.find(item=>item.id===press.id);
-    if(caption)showCaptionDetails(caption);
-  },0);
-},true);
-window.addEventListener('pointercancel',event=>{
-  if(captionDetailPress?.pointerId===event.pointerId)captionDetailPress=null;
-},true);
 
 function syncCaptionToolbarOverflow(){
   const bar=$('timeline').querySelector('.timelinebar'),tools=bar.querySelector('.timelinebar-tools'),right=bar.querySelector('.timeline-right-tools');

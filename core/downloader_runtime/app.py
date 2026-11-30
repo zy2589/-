@@ -47,7 +47,17 @@ def try_publish_title_png(design, title, output, resolution, backup_root):
         from local_design import replace_title, render
         from png_output import publish_png
         image_design=dict(design)
-        image = render(replace_title(image_design, title), output_size=resolution)
+        title_text = str(title or '').strip()
+        if title_text:
+            image_design = replace_title(image_design, title_text)
+        else:
+            image_design['lines'] = []
+        if not str(image_design.get('phone_input') or '').strip():
+            image_design['footer'] = ''
+            image_design['footer_roles'] = []
+            image_design['footer_styles'] = []
+            image_design['footer_auto_highlights'] = {}
+        image = render(image_design, output_size=resolution)
         saved = publish_png(image, output, backup_root) or output
         saved = Path(saved)
         if not saved.is_file() or saved.stat().st_size < 128:
@@ -2921,13 +2931,34 @@ class App:
             for key in retry_keys or ():
                 previous_stems.setdefault(self.jobs[key]['row'], self.jobs[key].get('media_stem'))
             media_stems = {}
+            image_group_rows = {}
+            image_group_keys = {}
+            media_stems_by_group = {}
             last_generated_at = None
             task_rows_seen = dict.fromkeys(task[0] for task in tasks)
             for index in task_rows_seen:
                 person, title, _ = task_values[index]
+                person_key = ' '.join(str(person or '').split()).casefold()
+                title_key = ' '.join(str(title or '').split()).casefold()
+                if not person_key:
+                    person_key = f'row:{index + 1}'
+                group_key = (person_key, title_key)
+                image_group_keys[index] = group_key
+                image_group_rows.setdefault(group_key, []).append(index)
+            for index in task_rows_seen:
+                person, title, _ = task_values[index]
+                group_key = image_group_keys[index]
+                if group_key in media_stems_by_group:
+                    media_stems[index] = media_stems_by_group[group_key]
+                    continue
                 saved_stem = previous_stems.get(index)
+                if not saved_stem:
+                    saved_stem = next((previous_stems.get(group_index)
+                                       for group_index in image_group_rows[group_key]
+                                       if previous_stems.get(group_index)), None)
                 if saved_stem:
                     media_stems[index] = saved_stem
+                    media_stems_by_group[group_key] = saved_stem
                     continue
                 generated_at = datetime.now()
                 if last_generated_at and generated_at <= last_generated_at:
@@ -2941,6 +2972,7 @@ class App:
                     generated_at += timedelta(microseconds=1)
                     stem = media_name(person or f'第{index + 1}行', title, generated_at)
                 media_stems[index] = stem
+                media_stems_by_group[group_key] = stem
                 last_generated_at = generated_at
             project_requests = {}
             seen_project_rows = set()
@@ -2990,23 +3022,27 @@ class App:
                 path.mkdir(parents=True, exist_ok=True)
             if templates:
                 png_warnings=[]
-                generated_png_rows=set()
-                for index, _, _, path, _, _, _ in tasks:
-                    if index in generated_png_rows:
+                for group_key, group_rows in image_group_rows.items():
+                    index = next((row_index for row_index in group_rows
+                                  if row_index in templates), None)
+                    if index is None:
                         continue
-                    generated_png_rows.add(index)
-                    if index not in templates:
+                    title = str(task_values[index][1] or '').strip()
+                    supplied = self.supplied_phone(index).strip()
+                    if not title and not supplied:
                         continue
+                    path = next(task[3] for task in tasks if task[0] == index)
                     design = templates[index]
                     override={'1行':'单行','2行':'两行','3行':'三行','4行':'四行'}.get(self.title_layout_vars[index].get())
                     if override:
                         design=dict(design);design['layout']=override;design['layout_exact']=True
-                    title = self.rows[index][1].get().strip()
+                    design['phone_input'] = supplied
                     output = path / f'{media_stems[index]}.png'
                     error=try_publish_title_png(
                         design,title,output,self.resolution.get(),self.cache_path.parent)
                     if error:
-                        title_image_errors[index] = error
+                        for group_index in group_rows:
+                            title_image_errors[group_index] = error
                         png_warnings.append(f'第{index+1}行图片保存失败：{error}')
                 self.batch_warnings=png_warnings
             else:
@@ -3680,6 +3716,11 @@ class App:
             return
         if self.active and not messagebox.askyesno('退出', '仍有下载任务，退出会中断下载。确定退出？'):
             return
+        for popup_menu in getattr(self, 'popup_menus', ()):
+            try:
+                popup_menu._root_menu._close()
+            except (AttributeError, tk.TclError):
+                pass
         if getattr(self, 'minimize_guard', None):
             self.minimize_guard.uninstall()
         self.hide_title_preview()

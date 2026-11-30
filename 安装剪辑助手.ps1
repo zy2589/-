@@ -82,7 +82,7 @@ foreach ($SpliceFeature in @(
     'Number(duration) || 3',
     'loadedSpliceStyle?.clipPath',
     'const hasMainTimeline = mainClips().length > 0',
-    'if (hasMainTimeline && !mainSourcePath)',
+    'if (!captionOnly && hasMainTimeline && !mainSourcePath)',
     'spliceFreezeFrameRange',
     'spliceFreezeUntilRange',
     'region.borderColor = event.target.value',

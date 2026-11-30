@@ -180,7 +180,11 @@ function addLibraryAsset(media, kind) {
           const unresolved=result.results.filter(row => !row.replacement);
           const summary=`已关联 ${matched.length} 个素材，未匹配 ${unresolved.length} 个。`;
           toast(summary);
-          if(unresolved.length) alert(summary+'\n'+unresolved.map(row => `${row.name}：${row.status === 'ambiguous' ? '多个同名候选，请选择更具体的文件夹' : row.status === 'invalid' ? row.error : '未找到名称及大小匹配的文件'}`).join('\n'));
+          if (unresolved.length) {
+            await window.showAppDialog('素材重新关联', summary + '\n' + unresolved.map(row =>
+              `${row.name}：${row.status === 'ambiguous' ? '多个同名候选，请选择更具体的文件夹' : row.status === 'invalid' ? row.error : '未找到名称及大小匹配的文件'}`
+            ).join('\n'));
+          }
           return matched.length > 0;
         } catch (error) {
           toast(`重新关联失败：${error.message}`);

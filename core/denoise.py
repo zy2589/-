@@ -17,8 +17,6 @@ SAMPLE_RATE = 48_000
 CHUNK_FRAMES = 60 * SAMPLE_RATE
 CONTEXT_FRAMES = int(0.5 * SAMPLE_RATE)
 WARMUP_FRAMES = int(0.24 * SAMPLE_RATE)
-OPENING_PASSTHROUGH_FRAMES = int(0.8 * SAMPLE_RATE)
-OPENING_BLEND_FRAMES = int(0.12 * SAMPLE_RATE)
 
 
 def _run(command: list[str], *, cwd: Path | None = None, cancel: threading.Event | None = None) -> str:
@@ -315,35 +313,6 @@ def denoise_video(
             )
         if _wave_info(cleaned_audio) != (actual_channels, SAMPLE_RATE, total_frames):
             raise RuntimeError("降噪音轨与原音轨帧数不一致，未替换原视频")
-
-        # Preserve the original only while DeepFilterNet settles, then fade to
-        # the processed track. A whole-track dry/wet mix can sound hollow.
-        opening_frames = min(total_frames, OPENING_PASSTHROUGH_FRAMES)
-        blend_frames = min(OPENING_BLEND_FRAMES, total_frames - opening_frames)
-        if blend_frames > 0:
-            protected_audio = work / "protected-cleaned.wav"
-            opening_start = opening_frames / SAMPLE_RATE
-            blend_duration = blend_frames / SAMPLE_RATE
-            opening_filter = (
-                f"[0:a]afade=t=out:st={opening_start:.6f}:d={blend_duration:.6f}[original];"
-                f"[1:a]afade=t=in:st={opening_start:.6f}:d={blend_duration:.6f}[denoised];"
-                f"[original][denoised]amix=inputs=2:duration=longest:normalize=0,"
-                f"apad,atrim=end_sample={total_frames},asetpts=PTS-STARTPTS[out]"
-            )
-            _run(
-                [
-                    str(ffmpeg), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
-                    "-i", str(normalized), "-i", str(cleaned_audio),
-                    "-filter_complex", opening_filter, "-map", "[out]",
-                    "-c:a", "pcm_s16le", str(protected_audio),
-                ], cancel=cancel,
-            )
-            if _wave_info(protected_audio) != (actual_channels, SAMPLE_RATE, total_frames):
-                raise RuntimeError("降噪开头保护音轨帧数异常，未替换原视频")
-            os.replace(protected_audio, cleaned_audio)
-        elif opening_frames == total_frames:
-            # Very short clips may contain only the first spoken word.
-            shutil.copy2(normalized, cleaned_audio)
 
         staged = work / f"final{final_suffix}"
         audio_codec = "libopus" if final_suffix == ".webm" else "aac"

@@ -315,6 +315,7 @@ export function buildPresetSettings(firstStyle = {}, canvas = {}, center = {}, s
   } else if (anim === "word-pill" || anim === "word-box" || anim === "word-ring" || anim === "bubble") {
     highlightStyle = 3;
   }
+  if (firstStyle.highlightStyle === "block" || firstStyle.wordBox === true) highlightStyle = 3;
 
   const isPopIn = anim === "pop-in" || anim === "popin" || anim.startsWith("word-pop") || anim.startsWith("word-bounce") || anim === "zoom" || !!firstStyle.popIn ? 1 : 0;
   const isSlideUp = anim === "slide-up" || anim === "slideup" || anim.startsWith("word-lift") || anim.startsWith("word-rise") ? 1 : 0;

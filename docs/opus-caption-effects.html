@@ -1,0 +1,271 @@
+<div id="opus-caption-effects" class="viz-dotted-background" aria-label="Opus 风格字幕效果预览">
+  <style>
+    #opus-caption-effects {
+      color-scheme: light dark;
+      color: light-dark(#202124, #eef0f2);
+      font: 400 14px/1.4 system-ui, "Segoe UI", sans-serif;
+      padding: 12px;
+    }
+    #opus-caption-effects * { box-sizing: border-box; }
+    #opus-caption-effects .panel {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 16px;
+      border: 1px solid light-dark(#d8dbe0, #34383e);
+      border-radius: 14px;
+      background: light-dark(#f8f9fa, #17191d);
+    }
+    #opus-caption-effects .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    #opus-caption-effects .heading { font-weight: 600; }
+    #opus-caption-effects .subheading {
+      color: light-dark(#62666d, #a5aab2);
+      font-size: 12px;
+    }
+    #opus-caption-effects .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    #opus-caption-effects .item {
+      min-width: 0;
+      padding: 8px;
+      border-radius: 10px;
+      background: light-dark(#eceef1, #22252a);
+    }
+    #opus-caption-effects .stage {
+      position: relative;
+      display: grid;
+      min-height: 92px;
+      place-items: center;
+      overflow: hidden;
+      border-radius: 8px;
+      background:
+        radial-gradient(ellipse at 53% 35%, #96775a88, transparent 34%),
+        radial-gradient(ellipse at 50% 22%, #c9a77a55, transparent 17%),
+        linear-gradient(140deg, #302b28, #17191b 48%, #292522);
+      text-align: center;
+    }
+    #opus-caption-effects .stage::before {
+      position: absolute;
+      top: 8%;
+      left: 42%;
+      width: 16%;
+      height: 76%;
+      border-radius: 48% 48% 20% 20%;
+      background: linear-gradient(#ddc5aa, #746658 65%, #252321);
+      content: "";
+      opacity: .2;
+      filter: blur(7px);
+    }
+    #opus-caption-effects .caption {
+      position: relative;
+      max-width: 96%;
+      padding: 5px 9px;
+      border-radius: 7px;
+      font-size: 16px;
+      line-height: 1.15;
+      white-space: normal;
+    }
+    #opus-caption-effects .active { display: inline-block; }
+    #opus-caption-effects .bubble {
+      border-radius: 18px;
+      background: #4b2947bb;
+      color: #fff1fb;
+      font-family: "Comic Sans MS", sans-serif;
+      font-weight: 900;
+      text-shadow: 0 2px 5px #f05cadc7;
+      -webkit-text-stroke: 1.5px #713c6c;
+    }
+    #opus-caption-effects .bubble .active { color: #ff79c8; }
+    #opus-caption-effects .rose {
+      color: #fff7fc;
+      font-family: "Trebuchet MS", sans-serif;
+      font-style: italic;
+      font-weight: 900;
+      text-shadow: 0 0 7px #fb4ba6;
+      -webkit-text-stroke: 1px #34152c;
+    }
+    #opus-caption-effects .rose .active { color: #ff58ab; }
+    #opus-caption-effects .typewriter {
+      border-radius: 6px;
+      background: #0c2831d6;
+      color: #ecfbff;
+      font-family: "Courier New", monospace;
+      font-weight: 700;
+      letter-spacing: .03em;
+      text-shadow: 0 1px 4px #001116c7;
+    }
+    #opus-caption-effects .typewriter .active { color: #2edcf2; }
+    #opus-caption-effects .cursor { color: #2edcf2; }
+    #opus-caption-effects .neon {
+      color: #f4fff8;
+      font-family: "Arial Black", sans-serif;
+      font-weight: 900;
+      text-shadow: 0 0 4px #48ff7b, 0 0 9px #48ff7b;
+      -webkit-text-stroke: 1px #0a2112;
+    }
+    #opus-caption-effects .neon .active { color: #66ff8b; }
+    #opus-caption-effects .auto,
+    #opus-caption-effects .karaoke,
+    #opus-caption-effects .popline,
+    #opus-caption-effects .bounce,
+    #opus-caption-effects .yellow,
+    #opus-caption-effects .outline {
+      font-family: "Arial Black", "Segoe UI", sans-serif;
+      font-weight: 900;
+      -webkit-text-stroke: 1px #101010;
+      text-shadow: 0 2px 4px #000a;
+    }
+    #opus-caption-effects .auto { color: #fff; }
+    #opus-caption-effects .auto .active { color: #ffd73c; }
+    #opus-caption-effects .karaoke { color: #fff; }
+    #opus-caption-effects .karaoke .active { color: #43ef72; }
+    #opus-caption-effects .deep {
+      border-radius: 7px;
+      background: #073745c7;
+      color: #e9ffff;
+      font-family: "Arial Black", sans-serif;
+      font-weight: 800;
+      -webkit-text-stroke: 1px #072a35;
+      text-shadow: 0 2px 5px #001319;
+    }
+    #opus-caption-effects .deep .active { color: #41e6cf; }
+    #opus-caption-effects .pod {
+      border-radius: 7px;
+      background: #11151bd1;
+      color: #fff;
+      font-family: Arial, sans-serif;
+      font-weight: 700;
+    }
+    #opus-caption-effects .pod .active {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: #fff;
+      color: #111;
+    }
+    #opus-caption-effects .popline { color: #fff; text-transform: uppercase; }
+    #opus-caption-effects .popline .active { color: #ffdf4d; }
+    #opus-caption-effects .bounce { color: #fff; }
+    #opus-caption-effects .bounce .active { color: #55e7ff; }
+    #opus-caption-effects .multi-white {
+      color: #fff;
+      font-family: Arial, sans-serif;
+      font-weight: 700;
+      text-shadow: 0 2px 5px #000;
+      -webkit-text-stroke: .5px #111;
+    }
+    #opus-caption-effects .multi-pink {
+      color: #ff8bc8;
+      font-family: "Trebuchet MS", sans-serif;
+      font-weight: 800;
+      text-shadow: 0 2px 5px #220b1a;
+    }
+    #opus-caption-effects .multi-pink .active { color: #ffd4e9; }
+    #opus-caption-effects .yellow { color: #ffdc37; text-transform: uppercase; }
+    #opus-caption-effects .yellow .active { color: #fff; }
+    #opus-caption-effects .outline { color: #fff; }
+    #opus-caption-effects .outline .active { color: #ffc653; }
+    #opus-caption-effects .name {
+      margin-top: 7px;
+      font-weight: 500;
+    }
+    #opus-caption-effects .meta {
+      margin-top: 2px;
+      color: light-dark(#62666d, #a5aab2);
+      font-size: 12px;
+    }
+    @media (max-width: 720px) {
+      #opus-caption-effects { padding: 0; }
+      #opus-caption-effects .panel { padding: 12px; }
+      #opus-caption-effects .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #opus-caption-effects .caption { font-size: 15px; }
+    }
+    @media (max-width: 440px) {
+      #opus-caption-effects .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+  <section class="panel" aria-label="字幕预设样式">
+    <div class="topbar">
+      <span class="heading">字幕样式</span>
+      <span class="subheading">Opus 公开样式参考 · 14 种效果</span>
+    </div>
+    <div class="grid">
+      <article class="item">
+        <div class="stage"><span class="caption bubble">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">粉彩泡泡</div>
+        <div class="meta">Comic Sans MS · 圆润描边 · 弹跳高亮</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption rose">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">玫粉斜体</div>
+        <div class="meta">Trebuchet MS · 斜体 · 玫粉重点</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption typewriter">The Lord is <span class="active">faithful</span><span class="cursor">▍</span></span></div>
+        <div class="name">青色打字机</div>
+        <div class="meta">Courier New · 单色字体 · 逐词显现</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption neon">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">荧光描边</div>
+        <div class="meta">粗体轮廓 · 绿色外发光 · 词语聚焦</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption auto">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">Auto Caption</div>
+        <div class="meta">单行逐词 · 黄色关键词</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption karaoke">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">Karaoke</div>
+        <div class="meta">逐词跟读 · 绿色当前词</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption deep">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">Deep Diver</div>
+        <div class="meta">深青底条 · 青绿高亮</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption pod">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">Pod P</div>
+        <div class="meta">播客白字 · 当前词白底反色</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption popline">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">Popline</div>
+        <div class="meta">大写粗体 · 黄色弹出词</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption bounce">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">Seamless Bounce</div>
+        <div class="meta">白字黑边 · 青色弹跳词</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption multi-white">The Lord is<br>faithful</span></div>
+        <div class="name">Multiple Lines · White</div>
+        <div class="meta">双行白字 · 轻描边</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption multi-pink">The Lord is<br><span class="active">faithful</span></span></div>
+        <div class="name">Multiple Lines · Pink</div>
+        <div class="meta">双行粉字 · 淡粉重点</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption yellow">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">Yellow Hook</div>
+        <div class="meta">Impact 黄字 · 黑描边 · 白色强调</div>
+      </article>
+      <article class="item">
+        <div class="stage"><span class="caption outline">The Lord is <span class="active">faithful</span></span></div>
+        <div class="name">White Outline</div>
+        <div class="meta">白字粗黑边 · 橙色当前词</div>
+      </article>
+    </div>
+  </section>
+</div>

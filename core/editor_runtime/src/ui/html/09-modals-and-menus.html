@@ -6,6 +6,13 @@
     <div class="modal" id="exportSettingsModal">
       <div class="dialog">
         <h2>导出设置</h2>
+        <label class="row" style="gap:8px;align-items:center;margin:0 0 5px">
+          <input type="checkbox" id="exportCaptionOnly" />
+          <span class="small">导出透明背景字幕视频（仅字幕轨道）</span>
+        </label>
+        <p class="small" id="exportCaptionOnlyNote" hidden style="margin:0 0 12px;color:#b8d7d2">
+          输出 MOV / ProRes 4444，保留透明通道；分辨率跟随画布，仅包含可见字幕轨道，不含视频、音频、标题、图片或贴纸，文件较大。
+        </p>
         <div class="twocol">
           <label class="field"><span class="small">导出倍速</span><select class="select" id="exportSpeedMode"><option value="original">原速（1.0 倍）</option><option value="custom">自定义倍速</option></select></label>
           <label class="field"><span class="small">倍速数值（1.1～2.0）</span><input class="input" id="exportSpeedValue" type="number" min="1.1" max="2" step="any" value="1.25" disabled /></label>
@@ -15,7 +22,7 @@
           <label class="field"
             ><span class="small">文件名</span
             ><input class="input" id="exportName" value="剪辑助手导出" /></label
-          ><label class="field"
+          ><label class="field" id="exportFormatField"
             ><span class="small">格式</span
             ><select class="select" id="exportFormat">
               <option value="mp4">MP4</option>
@@ -39,14 +46,15 @@
               <option>30</option>
               <option>60</option>
             </select></label
-          ><label class="field"
+          ><label class="field" id="exportCodecField"
             ><span class="small">编码器</span
             ><select class="select" id="exportCodec">
               <option value="source" selected>跟随素材（极速/零损失）</option>
               <option value="h264">H.264（兼容性最好）</option>
               <option value="hevc">H.265 / HEVC</option>
+              <option value="prores4444" hidden>ProRes 4444（透明通道）</option>
             </select></label
-          ><label class="field"
+          ><label class="field" id="exportBitrateField"
             ><span class="small">视频位元率</span
             ><select class="select" id="exportBitrate">
               <option value="recommended" selected>推荐（按源码率压缩）</option>
@@ -57,7 +65,7 @@
               <option value="55M">55 Mbps</option>
             </select></label
           >
-          <label class="field"
+          <label class="field" id="exportQualityField"
             ><span class="small">画质与速度</span
             ><select class="select" id="exportQuality">
               <option value="balanced" selected>高画质压缩（推荐）</option>
@@ -71,7 +79,7 @@
             <span class="small">有损恒定画质压缩：RF 数值越小画质越高；推荐码率会限制峰值，估算大小显示上限，复杂画面可能降低画质。固定输出为 1080×1920。检测到 NVIDIA 时使用 NVENC CQ 显卡加速；其他设备使用 CPU x264/x265 CRF。</span>
           </div>
           <p class="small">无损压缩保留渲染后的画面和音频，文件可能更大；小体积模式使用有损编码。</p>
-          <div class="field">
+          <div class="field" id="exportHardwareField">
             <div class="fieldhead"><span class="small">渲染设备</span><button class="btn small" type="button" id="refreshExportHardware">重新检测显卡</button></div>
             <div class="row" style="gap:16px;margin-top:6px;flex-wrap:wrap">
               <label class="row" style="gap:6px;align-items:center;margin:0">
@@ -85,7 +93,7 @@
             </div>
             <div class="small" id="exportHardwareStatus" style="margin-top:7px;color:var(--muted)">正在检测可用硬件编码器…</div>
           </div>
-          <label class="field"
+          <label class="field" id="exportColorSpaceField"
             ><span class="small">色彩空间</span
             ><select class="select" id="exportColorSpace">
               <option value="bt709" selected>Rec. 709 SDR（推荐）</option>
@@ -101,7 +109,7 @@
           <div style="margin-top:6px"><span class="small">导出方式</span> <b id="exportModeText">正在判断…</b></div>
           <div style="margin-top:6px"><span class="small">预计大小</span> <b id="exportSizeText">正在计算…</b></div>
         </div>
-        <p class="small">
+        <p class="small" id="exportNormalModeNote">
           默认勾选 GPU。未改编码时可零重编码直出；有剪辑或效果时 GPU 走 NVIDIA / Intel / AMD / Apple 显卡，失败再回退 CPU。只勾 CPU 则全程软件编码。
         </p>
         <div id="exportSettingsFeedback" role="alert" style="color:#ff8585;white-space:pre-wrap;margin:8px 0"></div>
@@ -288,6 +296,7 @@
         <div class="progress exportprogress"><span id="exportBar"></span></div>
         <div class="status" id="exportStatus">准备导出……</div>
         <div class="dialogactions">
+          <button class="btn" id="backgroundExport" type="button" hidden>后台运行</button>
           <button class="btn" id="cancelExport">关闭</button
           ><button class="btn" id="revealExport" style="display: none">
             在文件夹打开
