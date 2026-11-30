@@ -4,7 +4,7 @@ Windows x64 与 macOS Apple Silicon 桌面剪辑助手，包含**视频下载与
 
 macOS 版由 GitHub Actions 在 Apple Silicon runner 构建，并通过自动化测试和打包检查；WKWebView、Keychain、拖放与导出流程尚未在真实 Mac 上逐项人工验收，详见本次安全审核报告。
 
-当前发布版本：[v20261129-094106（2026-11-29）](https://github.com/zy2589/-/releases/tag/v20261129-094106)，提供 Windows x64 与 macOS Apple Silicon 安装包；[查看下载与 SHA-256 校验文件](https://github.com/zy2589/-/releases/tag/v20261129-094106)或[安全审核报告](docs/security/reports/security-audit-20261129.md)。
+当前发布版本：[v20261130-181511（2026-11-30）](https://github.com/zy2589/-/releases/tag/v20261130-181511)，提供 Windows x64 与 macOS Apple Silicon 安装包；[查看下载与 SHA-256 校验文件](https://github.com/zy2589/-/releases/tag/v20261130-181511)或[安全审核报告](docs/security/reports/security-audit-20261130-181511.md)。
 
 ## 版权与使用范围
 
@@ -44,17 +44,17 @@ DPAPI 凭证与当前 Windows 用户配置关联。迁移到其他 Windows 用�
 
 ## 最新版本
 
-当前发布版本：[`v20261129-094106`](https://github.com/zy2589/-/releases/tag/v20261129-094106)。
+当前发布版本：[`v20261130-181511`](https://github.com/zy2589/-/releases/tag/v20261130-181511)。
 
-- Windows 安装包：[ClipAssistant-installer-20261129-094106.zip](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-installer-20261129-094106.zip)
-- Windows 安装包校验：[ClipAssistant-installer-20261129-094106.zip.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-installer-20261129-094106.zip.sha256)
-- Windows 便携包：[ClipAssistant-portable-20261129-094106.zip](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-portable-20261129-094106.zip)
-- Windows 便携包校验：[ClipAssistant-portable-20261129-094106.zip.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-portable-20261129-094106.zip.sha256)
-- macOS Apple Silicon DMG：[ClipAssistant-macos-20261129-094106.dmg](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.dmg)
-- macOS Apple Silicon DMG 校验：[ClipAssistant-macos-20261129-094106.dmg.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.dmg.sha256)
-- macOS Apple Silicon ZIP：[ClipAssistant-macos-20261129-094106.zip](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.zip)
-- macOS Apple Silicon ZIP 校验：[ClipAssistant-macos-20261129-094106.zip.sha256](https://github.com/zy2589/-/releases/download/v20261129-094106/ClipAssistant-macos-20261129-094106.zip.sha256)
-- 本版本的变更和安全审核报告见 [Release 页面](https://github.com/zy2589/-/releases/tag/v20261129-094106) 与 [本地报告](docs/security/reports/security-audit-20261129.md)。
+- Windows 安装包：[ClipAssistant-installer-20261130-181511.zip](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-installer-20261130-181511.zip)
+- Windows 安装包校验：[ClipAssistant-installer-20261130-181511.zip.sha256](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-installer-20261130-181511.zip.sha256)
+- Windows 便携包：[ClipAssistant-portable-20261130-181511.zip](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-portable-20261130-181511.zip)
+- Windows 便携包校验：[ClipAssistant-portable-20261130-181511.zip.sha256](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-portable-20261130-181511.zip.sha256)
+- macOS Apple Silicon DMG：[ClipAssistant-macos-20261130-181511.dmg](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-macos-20261130-181511.dmg)
+- macOS Apple Silicon DMG 校验：[ClipAssistant-macos-20261130-181511.dmg.sha256](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-macos-20261130-181511.dmg.sha256)
+- macOS Apple Silicon ZIP：[ClipAssistant-macos-20261130-181511.zip](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-macos-20261130-181511.zip)
+- macOS Apple Silicon ZIP 校验：[ClipAssistant-macos-20261130-181511.zip.sha256](https://github.com/zy2589/-/releases/download/v20261130-181511/ClipAssistant-macos-20261130-181511.zip.sha256)
+- 本版本的变更和安全审核报告见 [Release 页面](https://github.com/zy2589/-/releases/tag/v20261130-181511) 与 [本地报告](docs/security/reports/security-audit-20261130-181511.md)。
 
 ## 本地构建记录
 
