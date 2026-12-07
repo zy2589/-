@@ -890,7 +890,7 @@ function polishSectionHtml(title, rows, emptyText) {
             word.issueId = ''; word.issueType = ''; word.action = '';
           }
         }
-        state.reviewCaptions = state.reviewCaptions.filter(r => !ids.includes(r.id));
+        state.reviewCaptions = state.reviewCaptions.filter(r => !issues.has(r.issueId || r.id));
         const remaining = new Set(state.reviewCaptions.map(r => r.issueId || r.id));
         state.issues = state.issues.filter(r => !issues.has(r.id) || remaining.has(r.id));
         state.matchIssues = (state.matchIssues || []).filter(r => !issues.has(r.id) || remaining.has(r.id));
@@ -976,8 +976,36 @@ function polishSectionHtml(title, rows, emptyText) {
         if (isTrackLocked(review.captionTrackId || 'caption') || isTrackLocked('review')) return toast('字幕或待处理轨道已锁定');
         const text = String(sourceMode === 'manual' ? manualText : sourceMode === 'spoken' ? review.spokenText || review.spoken || '' : review.expectedText || review.expected || '').trim();
         if (sourceMode !== 'manual' && (!text || /^[—-]$/.test(text))) return toast('没有可靠的对应文案，请核对后手动修改');
-        const changes = planReviewCaptionReplacement(state.captions, review, text, sourceMode === 'manual' ? null : sourceMode !== 'spoken');
-        if (!changes) return toast('对应字幕已修改或位置发生变化，请重新核对；已保留提示');
+        const closeTime = (a, b) => Number.isFinite(Number(a)) && Number.isFinite(Number(b)) &&
+          Math.abs(Number(a) - Number(b)) <= 0.01;
+        const clean = value => String(value || '').trim().replace(/\s+/g, ' ');
+        const sameOptional = (a, b) => !a || !b || a === b;
+        const equivalentReviews = state.reviewCaptions.filter(item =>
+          (item.issueId || item.id) === (review.issueId || review.id) && item.type === review.type &&
+          closeTime(item.start, review.start) && closeTime(item.end, review.end) &&
+          sameOptional(item.sourceMediaId || '', review.sourceMediaId || '') &&
+          sameOptional(item.transcriptId || '', review.transcriptId || '') &&
+          (item.captionTrackId || 'caption') === (review.captionTrackId || 'caption') &&
+          clean(item.spokenText || item.spoken || item.text) === clean(review.spokenText || review.spoken || review.text) &&
+          clean(item.expectedText || item.expected) === clean(review.expectedText || review.expected));
+        if (!equivalentReviews.some(item => item.id === review.id)) equivalentReviews.push(review);
+        const issueOwners = new Set((state.captions || []).filter(caption =>
+          (!review.captionTrackId || (caption.trackId || 'caption') === review.captionTrackId) &&
+          (!review.sourceMediaId || !caption.sourceMediaId || caption.sourceMediaId === review.sourceMediaId) &&
+          (!review.transcriptId || !caption.transcriptId || caption.transcriptId === review.transcriptId) &&
+          (caption.words || []).some(word => word.issueId === issueId &&
+            word.start < review.end && word.end > review.start))
+          .map(caption => caption.ownerClipId || '').filter(Boolean));
+        const replacementReviews = issueOwners.size > 1
+          ? [...issueOwners].map(ownerClipId => ({...review, ownerClipId}))
+          : equivalentReviews;
+        const changesByCaption = new Map();
+        for (const equivalent of replacementReviews) {
+          const planned = planReviewCaptionReplacement(state.captions, equivalent, text, sourceMode === 'manual' ? null : sourceMode !== 'spoken');
+          for (const change of planned || []) changesByCaption.set(change.caption, change.words);
+        }
+        const changes = [...changesByCaption].map(([caption, words]) => ({caption, words}));
+        if (!changes.length) return toast('对应字幕已修改或位置发生变化，请重新核对；已保留提示');
         const hasExistingText = state.captions.some(c => (c.words || []).length || String(c.text || '').trim());
         const changedByCaption = new Map(changes.map(change => [change.caption, change.words]));
         const hasRemainingText = state.captions.some(caption => {
@@ -995,7 +1023,8 @@ function polishSectionHtml(title, rows, emptyText) {
         }
         const empty = new Set(changes.filter(c => !c.words.length).map(c => c.caption));
         state.captions = state.captions.filter(c => !empty.has(c));
-        state.reviewCaptions = state.reviewCaptions.filter(r => r.id !== review.id);
+        const resolvedReviewIds = new Set(equivalentReviews.map(item => item.id));
+        state.reviewCaptions = state.reviewCaptions.filter(r => !resolvedReviewIds.has(r.id));
         const unresolved = state.captions.some(c => c.words?.some(w => w.issueId === issueId && w.issueType));
         if (!unresolved) {
           state.issues = state.issues.filter(r => r.id !== issueId);
@@ -1012,7 +1041,18 @@ function polishSectionHtml(title, rows, emptyText) {
         if(!selected.length)return;
         if(isTrackLocked('review'))return toast('待处理轨道已锁定');
         if(mode==='deleteCaptions'){
-          const deletion=planReviewCaptionDeletion(state.captions,selected,{
+          const closeTime=(a,b)=>Number.isFinite(Number(a))&&Number.isFinite(Number(b))&&Math.abs(Number(a)-Number(b))<=0.01;
+          const clean=value=>String(value||'').trim().replace(/\s+/g,' ');
+          const sameProblem=(left,right)=>(left.issueId||left.id)===(right.issueId||right.id)&&
+            left.type===right.type&&closeTime(left.start,right.start)&&closeTime(left.end,right.end)&&
+            (!left.sourceMediaId||!right.sourceMediaId||left.sourceMediaId===right.sourceMediaId)&&
+            (!left.transcriptId||!right.transcriptId||left.transcriptId===right.transcriptId)&&
+            (left.captionTrackId||'caption')===(right.captionTrackId||'caption')&&
+            clean(left.spokenText||left.spoken||left.text)===clean(right.spokenText||right.spoken||right.text)&&
+            clean(left.expectedText||left.expected)===clean(right.expectedText||right.expected);
+          const deletionReviews=[...new Map([...selected,...state.reviewCaptions.filter(review=>
+            selected.some(item=>sameProblem(review,item)))].map(review=>[review.id,review])).values()];
+          const deletion=planReviewCaptionDeletion(state.captions,deletionReviews,{
             lockedTracks:state.trackLocks||{},joinWords:words=>joinCaptionWords(words),
           });
           if(deletion.ambiguousCaptionIds.size)return toast('有字幕缺少逐词时间信息，无法只删对应文案；为避免误删，整次操作已取消');
@@ -1144,7 +1184,7 @@ function polishSectionHtml(title, rows, emptyText) {
       }
       function dismissReviewMark(review) {
         const issueId = review.issueId || review.id;
-        state.reviewCaptions = state.reviewCaptions.filter((item) => item.id !== review.id);
+        state.reviewCaptions = state.reviewCaptions.filter((item) => (item.issueId || item.id) !== issueId);
         state.issues = state.issues.filter((item) => item.id !== issueId);
         state.matchIssues = (state.matchIssues || []).filter((item) => item.id !== issueId);
       }
@@ -1593,7 +1633,10 @@ function polishSectionHtml(title, rows, emptyText) {
           return;
         }
         state.selected = anchor; state.selectedItems = targets();
-        deleteSelected(true, {record:false});
+        if (!deleteSelected(true, {record:false,render:false,quiet:true})) {
+          rollback('重复片段删除未能安全完成，已撤销');
+          return;
+        }
         // Rebuild visible captions from the pre-edit snapshot. Generic ripple
         // deletion can remap a whole source-backed caption group through an
         // owner clip that was just removed, dropping unrelated words as well.

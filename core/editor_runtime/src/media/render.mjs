@@ -45,11 +45,12 @@ import {
   decodeAccelArgs,
 } from "./core.mjs";
 import { buildProfessionalDenoiseChain, audioMasterFilter } from "./denoise.mjs";
-import { writeAssSubtitleFile, animatedPosition } from "./ass.mjs";
+import { writeAssSubtitleFile, animatedPosition, animatedAlpha, resolveFontFile, spacedText, casedText } from "./ass.mjs";
 import { buildAudioExportGraph, appendMainClipAudioFilters, appendExternalAudio, buildMainAudioClipsGraph, keptSegments } from "./audio-fx.mjs";
 import { normalizeAudioFxRack } from "../audio-fx.mjs";
 import { isDarwin, isWindows } from "../platform.mjs";
 import { compileTimelineManifest, assertValidTimelineManifest } from "./timeline-manifest.mjs";
+import "../ui/scripts/00-title-card-layout.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -801,7 +802,11 @@ export function buildExportGraph(config, info) {
     const cropW = Math.max(0.01, 1 - (cropLeft + cropRight) / 100);
     const cropH = Math.max(0.01, 1 - (cropTop + cropBottom) / 100);
     const spliceRegion = image.spliceRegion;
-    if (spliceRegion && Number(spliceRegion.w) > 0 && Number(spliceRegion.h) > 0 && !image.pixelExact) {
+    const titleCardBackground = image.titleCardId && image.titleCardImageMode === "background";
+    if (titleCardBackground && !image.pixelExact) {
+      imageFilters.push(`scale=w=${width}:h=${height}:force_original_aspect_ratio=increase:flags=lanczos+accurate_rnd`);
+      imageFilters.push(`crop=w=${width}:h=${height}:x=(iw-ow)/2:y=(ih-oh)/2`);
+    } else if (spliceRegion && Number(spliceRegion.w) > 0 && Number(spliceRegion.h) > 0 && !image.pixelExact) {
       if (cropTop > 0 || cropBottom > 0 || cropLeft > 0 || cropRight > 0)
         imageFilters.push(`crop=w=iw*${cropW.toFixed(4)}:h=ih*${cropH.toFixed(4)}:x=iw*${(cropLeft / 100).toFixed(4)}:y=ih*${(cropTop / 100).toFixed(4)}`);
       if (Math.abs(Number(image.rotation || 0)) > 0.001)
@@ -834,16 +839,21 @@ export function buildExportGraph(config, info) {
       "format=rgba",
       `colorchannelmixer=aa=${Math.max(0, Math.min(1, Number(image.opacity ?? 1))).toFixed(3)}`,
     );
+    const imageSpan = Math.max(0.04, Number(image.end || 0) - Number(image.start || 0));
+    const imageAnimationDuration = (mode) => Math.max(
+      0.01,
+      Math.min(imageSpan / 2, Math.max(0.04, Number(image[`${mode}Duration`] || 0.45))),
+    );
     if (image.enterAnimation || image.exitAnimation)
       imageFilters.push(`fps=${Math.max(1, Number(config.fps || info.frameRate || 30)).toFixed(3)}`);
     if (image.enterAnimation) {
-      const duration = Math.max(0.15, Number(image.enterDuration || 0.45));
+      const duration = imageAnimationDuration("enter");
       imageFilters.push(
         `fade=t=in:st=${Math.max(0, Number(image.start || 0)).toFixed(4)}:d=${duration.toFixed(4)}:alpha=1`,
       );
     }
     if (image.exitAnimation) {
-      const duration = Math.max(0.15, Number(image.exitDuration || 0.45));
+      const duration = imageAnimationDuration("exit");
       imageFilters.push(
         `fade=t=out:st=${Math.max(Number(image.start || 0), Number(image.end || 0) - duration).toFixed(4)}:d=${duration.toFixed(4)}:alpha=1`,
       );
@@ -864,20 +874,50 @@ export function buildExportGraph(config, info) {
   const addTextItems = (items, inputLabel = null, namespace = "layer") => {
     let currentLabel = inputLabel || `[layer${layer}]`;
     let itemIndex = 0;
+    const titleMotionDistance = Math.max(12, width * 0.1);
     for (const text of items || []) {
       if (!inputLabel) layer += 1;
-      const style = text.style || {};
+      const rawStyle = text.style || {};
+      const titleFullscreen = !!text.titleFullscreen;
+      const titleHasCard = !!text.titleLayoutPreset && !titleFullscreen;
+      const style = titleHasCard && rawStyle.backgroundEnabled === false
+        ? {
+            ...rawStyle,
+            backgroundEnabled: true,
+            background: rawStyle.background || "#101820",
+            backgroundOpacity: rawStyle.backgroundOpacity ?? 0.9,
+            backgroundMode: "block",
+            backgroundFitText: true,
+          }
+        : rawStyle;
       const resolvedFont = resolveFontFile(style);
       if (!resolvedFont)
         throw new Error("找不到可用于导出的字体文件，请先在字体面板载入字体。");
       const fontFile = `:fontfile='${escapeDrawtext(resolvedFont)}'`;
-      const textScale = Math.max(0.05, Math.min(8, Number(text.scale || 1)));
-      const backgroundPadding = Math.max(
-        Number(style.backgroundWidth ?? style.padding ?? 14),
-        Number(style.backgroundHeight ?? style.padding ?? 14),
-      );
-      const background = style.backgroundEnabled
-        ? `:box=1:boxcolor=${style.background || "black"}@${Math.max(0, Math.min(1, Number(style.backgroundOpacity ?? 0.7))).toFixed(2)}:boxborderw=${Math.round(backgroundPadding * textScale)}`
+      const textScale = titleFullscreen ? 1 : Math.max(0.05, Math.min(8, Number(text.scale || 1)));
+      const accentBackdrop = String(titleFullscreen
+        ? text.titleFullscreenBackgroundColor || "#0b121b"
+        : style.backgroundEnabled
+          ? style.background || "#101820"
+          : "#101820");
+      const accentMatch = accentBackdrop.match(/^#([0-9a-f]{6})$/i);
+      const accentLuminance = accentMatch
+        ? [0, 2, 4].map((offset) => parseInt(accentMatch[1].slice(offset, offset + 2), 16) / 255)
+            .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0)
+        : 0.08;
+      const accentRaw = String(text.titleAccentColor || (accentLuminance >= 0.48 ? "#8d7045" : "#d8bd81"));
+      const accentColor = /^#[0-9a-f]{6}$/i.test(accentRaw) ? `0x${accentRaw.slice(1)}` : "0xd8bd81";
+      const fullscreenBackgroundRaw = String(text.titleFullscreenBackgroundColor || "#0b121b");
+      const fullscreenBackgroundColor = /^#[0-9a-f]{6}$/i.test(fullscreenBackgroundRaw) ? `0x${fullscreenBackgroundRaw.slice(1)}` : "0x0b121b";
+      const fontSize = titleFullscreen
+        ? Math.max(Number(style.fontSize || 54), Math.round(height * 0.078))
+        : Number(style.fontSize || 54);
+      const backgroundPaddingX = Math.max(0, Number(style.backgroundWidth ?? style.padding ?? 14) * textScale);
+      let backgroundPaddingY = Math.max(0, Number(style.backgroundHeight ?? style.padding ?? 14) * textScale);
+      const backgroundEnabled = !titleFullscreen && (style.backgroundEnabled || titleHasCard);
+      const background = backgroundEnabled
+        ? `:box=1:boxcolor=${style.background || "#101820"}@${Math.max(0, Math.min(1, Number(style.backgroundOpacity ?? (titleHasCard ? 0.9 : 0.7)))).toFixed(2)}:boxborderw=${Math.round(backgroundPaddingY)}|${Math.round(backgroundPaddingX)}`
         : "";
       const shadowDistance = Number(style.shadowDistance ?? style.shadow ?? 0),
         shadowAngle = (Number(style.shadowAngle ?? 45) * Math.PI) / 180,
@@ -892,34 +932,277 @@ export function buildExportGraph(config, info) {
         Number(style.stroke || 0) > 0
           ? `:borderw=${Math.round(Number(style.stroke || 2) * textScale)}:bordercolor=${style.strokeColor || "black"}`
           : "";
-      const lineSpacing = Math.round(
-        (Number(style.lineHeight || 1.15) - 1) *
-          Number(style.fontSize || 54) *
-          textScale,
+      const eyebrow = String(text.titleEyebrow || "");
+      const titleBoxWidth = Math.max(80, Math.round(Number(text.width || width * 0.72) * textScale));
+      const rawContent = spacedText(casedText(text.text, style.textCase), style.wordSpacing);
+      const titleDecoration = String(
+        globalThis.ClipTitleCardLayout.decorationForPreset(text.titleLayoutPreset) || text.titleDecoration || "",
       );
-      const baseX = `(w-text_w)/2+${Math.round(Number(text.x || 0))}`,
-        baseY = `(h-text_h)/2+${Math.round(Number(text.y || 0))}`,
-        animatedX = animatedPosition(text, "x", baseX, 130),
-        animatedY = animatedPosition(text, "y", baseY, 130),
-        alpha = animatedAlpha(text, 1),
-        content = spacedText(casedText(text.text, style.textCase), style.wordSpacing);
+      const cardTypography = titleHasCard
+        ? globalThis.ClipTitleCardLayout.resolveTypography({
+            text: rawContent,
+            width: titleBoxWidth,
+            padding: backgroundPaddingX,
+            paddingY: backgroundPaddingY,
+            artUnit: width / 220 * textScale,
+            decoration: titleDecoration,
+            fontSize: fontSize * textScale,
+            lineHeight: Number(style.lineHeight || 1.2),
+            maxLines: 4,
+          })
+        : null;
+      const effectiveFontSize = cardTypography?.fontSize ?? fontSize * textScale;
+      const effectiveLineHeight = cardTypography?.lineHeight ?? Number(style.lineHeight || 1.15);
+      backgroundPaddingY = cardTypography?.paddingY ?? backgroundPaddingY;
+      const content = cardTypography?.text ?? rawContent;
+      const lineSpacing = Math.round((effectiveLineHeight - 1) * effectiveFontSize);
+      const xOffset = Math.round(titleFullscreen ? 0 : Number(text.x || 0));
+      const alignedTextX = () => {
+        if (titleFullscreen) return `(w-text_w)/2`;
+        if (titleHasCard) {
+          const cardLeft = `(w-${titleBoxWidth})/2+${xOffset}`;
+          const textInset = titleDecoration === "quote-rail"
+            ? Math.max(backgroundPaddingX, effectiveFontSize * 1.35)
+            : backgroundPaddingX;
+          if (style.textAlign === "left") return `(${cardLeft})+${Math.round(textInset)}`;
+          if (style.textAlign === "right") return `(${cardLeft})+${titleBoxWidth - Math.round(backgroundPaddingX)}-text_w`;
+          return `(${cardLeft})+(${titleBoxWidth}-text_w)/2`;
+        }
+        if (style.textAlign === "left") return `(w-${titleBoxWidth})/2+${xOffset}`;
+        if (style.textAlign === "right") return `(w+${titleBoxWidth})/2+${xOffset}-text_w`;
+        return `(w-text_w)/2+${xOffset}`;
+      };
+      const baseX = alignedTextX(),
+        baseY = `(h-text_h)/2+${Math.round(titleFullscreen ? (eyebrow ? effectiveFontSize * 0.37 : 0) : Number(text.y || 0) + (eyebrow ? effectiveFontSize * 0.37 : 0))}`,
+        animatedX = animatedPosition(text, "x", baseX, titleMotionDistance),
+        animatedY = animatedPosition(text, "y", baseY, titleMotionDistance),
+        alpha = animatedAlpha(text, 1);
       const enable = `between(t,${Number(text.start || 0).toFixed(3)},${Number(text.end || info.duration).toFixed(3)})`,
         backgroundX = animatedPosition(
           text,
           "x",
-          `(w-text_w)/2+${Math.round(Number(text.x || 0) + Number(style.backgroundX || 0))}`,
-          130,
+          (() => {
+            const originalX = Number(text.x || 0) + Number(style.backgroundX || 0);
+            if (titleFullscreen) return `(w-text_w)/2+${Math.round(Number(style.backgroundX || 0))}`;
+            if (titleHasCard) return `(w-${titleBoxWidth})/2+${Math.round(Number(text.x || 0) + backgroundPaddingX + Number(style.backgroundX || 0))}`;
+            if (style.textAlign === "left") return `(w-${titleBoxWidth})/2+${Math.round(originalX)}`;
+            if (style.textAlign === "right") return `(w+${titleBoxWidth})/2+${Math.round(originalX)}-text_w`;
+            return `(w-text_w)/2+${Math.round(originalX)}`;
+          })(),
+          titleMotionDistance,
         ),
         backgroundY = animatedPosition(
           text,
           "y",
-          `(h-text_h)/2+${Math.round(Number(text.y || 0) + Number(style.backgroundY || 0))}`,
-          130,
+          `(h-text_h)/2+${Math.round((titleFullscreen ? 0 : Number(text.y || 0) + (eyebrow ? effectiveFontSize * 0.37 : 0)) + Number(style.backgroundY || 0))}`,
+          titleMotionDistance,
         ),
-        backgroundDraw = style.backgroundEnabled
-          ? `drawtext=text='${escapeDrawtext(content)}'${fontFile}:fontsize=${Math.round(Number(style.fontSize || 54) * textScale)}:line_spacing=${lineSpacing}:fontcolor=white@0:x='${backgroundX}':y='${backgroundY}'${background}:enable='${enable}',`
+        backgroundDraw = backgroundEnabled && !titleHasCard
+          ? `drawtext=text='${escapeDrawtext(content)}'${fontFile}:fontsize=${Math.round(fontSize * textScale)}:line_spacing=${lineSpacing}:fontcolor=white@0:x='${backgroundX}':y='${backgroundY}'${background}:enable='${enable}',`
           : "";
-      const draw = `${backgroundDraw}drawtext=text='${escapeDrawtext(content)}'${fontFile}:fontsize=${Math.round(Number(style.fontSize || 54) * textScale)}:line_spacing=${lineSpacing}:fontcolor=${style.color || "white"}:alpha='${alpha}':x='${animatedX}':y='${animatedY}'${shadow}${border}:enable='${enable}'`;
+      const eyebrowFontSize = Math.max(14, Math.round(effectiveFontSize * 0.42));
+      const eyebrowX = animatedPosition(text, "x", alignedTextX(), titleMotionDistance);
+      const eyebrowY = animatedPosition(text, "y", `(${baseY})-${Math.round(effectiveFontSize * 0.74)}`, titleMotionDistance);
+      const eyebrowBackgroundDraw = eyebrow && backgroundEnabled
+        ? `drawtext=text='${escapeDrawtext(eyebrow)}'${fontFile}:fontsize=${eyebrowFontSize}:fontcolor=white@0:x='${eyebrowX}':y='${eyebrowY}'${background}:enable='${enable}',`
+        : "";
+      const artUnit = width / 220 * textScale;
+      const art = (value) => Math.max(1, Math.round(Number(value) * artUnit));
+      const thickness = art(1);
+      const boxWidth = Math.max(36, titleBoxWidth);
+      const contentLines = cardTypography?.lines ?? Math.max(1, String(content).split("\n").length);
+      const boxHeight = Math.max(36, Math.round(effectiveFontSize * effectiveLineHeight * contentLines + backgroundPaddingY * 2));
+      const decoX = animatedPosition(text, "x", `(iw-${boxWidth})/2+${Math.round(Number(text.x || 0))}`, titleMotionDistance);
+      const decoY = animatedPosition(text, "y", `(ih-${boxHeight})/2+${Math.round(Number(text.y || 0))}`, titleMotionDistance);
+      const cardPlateDraw = titleHasCard
+        ? `drawbox=x='${decoX}':y='${decoY}':w=${titleBoxWidth}:h=${boxHeight}:color=${style.background || "#101820"}@${Math.max(0, Math.min(1, Number(style.backgroundOpacity ?? 0.9))).toFixed(2)}:t=fill:enable='${enable}',`
+        : "";
+      const drawBox = (x, y, w, h, lineWidth = thickness, opacity = 1, color = accentColor) =>
+        `drawbox=x='${x}':y='${y}':w=${w}:h=${h}:color=${color}@${opacity.toFixed(2)}:t=${lineWidth}:enable='${enable}',`;
+      const artX = (percent) => `(${decoX})+${Math.round(boxWidth * percent / 100)}`;
+      const artY = (percent) => `(${decoY})+${Math.round(boxHeight * percent / 100)}`;
+      const artW = (percent) => Math.max(1, Math.round(boxWidth * percent / 100));
+      const artH = (percent) => Math.max(1, Math.round(boxHeight * percent / 100));
+      const horizontalRule = (x, y, w, weight = 1) => drawBox(x, y, w, art(weight), art(weight));
+      const verticalRule = (x, y, h, weight = 1) => drawBox(x, y, art(weight), h, art(weight));
+      let decorationDraw = "";
+      const decoration = titleDecoration;
+      if (titleFullscreen) {
+        const left = Math.round(width * 0.045), right = Math.round(width * 0.955);
+        const top = Math.round(height * 0.11), bottom = Math.round(height * 0.89);
+        const horizontal = Math.max(18, Math.round((right - left) * 0.10));
+        const vertical = Math.max(14, Math.round((bottom - top) * 0.23));
+        decorationDraw = [
+          drawBox(String(left), String(top), right - left, bottom - top, thickness),
+          drawBox(String(left), String(top), horizontal, thickness),
+          drawBox(String(left), String(top), art(1.5), vertical, art(1.5)),
+          drawBox(String(right - horizontal), String(top), horizontal, thickness),
+          drawBox(String(right - art(1.5)), String(top), art(1.5), vertical, art(1.5)),
+          drawBox(String(left), String(bottom - thickness), horizontal, thickness),
+          drawBox(String(left), String(bottom - vertical), art(1.5), vertical, art(1.5)),
+          drawBox(String(right - horizontal), String(bottom - thickness), horizontal, thickness),
+          drawBox(String(right - art(1.5)), String(bottom - vertical), art(1.5), vertical, art(1.5)),
+          horizontalRule(String(Math.round(width * 0.295)), String(Math.round(height * 0.355)), Math.round(width * 0.409), 1),
+        ].join("");
+      } else if (decoration === "double-rule") {
+        decorationDraw = [
+          horizontalRule(artX(16), decoY, artW(68)),
+          horizontalRule(artX(16), `(${decoY})+${boxHeight - art(1)}`, artW(68)),
+          horizontalRule(artX(35), `(${decoY})+${art(3)}`, artW(30), 0.5),
+          horizontalRule(artX(46), `(${decoY})+${boxHeight - art(3) - art(1)}`, artW(8), 0.5),
+        ].join("");
+      } else if (decoration === "frame-corners") {
+        const seg = art(20);
+        const vert = art(15);
+        const frameWidth = Math.round(boxWidth * 0.86);
+        const frameHeight = Math.round(boxHeight * 0.88);
+        const frameX = `(${decoX})+${Math.round(boxWidth * 0.07)}`;
+        const frameY = `(${decoY})+${Math.round(boxHeight * 0.06)}`;
+        decorationDraw = [
+          drawBox(frameX, frameY, seg, thickness), drawBox(frameX, frameY, thickness, vert),
+          drawBox(`(${frameX})+${frameWidth - seg}`, frameY, seg, thickness), drawBox(`(${frameX})+${frameWidth - thickness}`, frameY, thickness, vert),
+          drawBox(frameX, `(${frameY})+${frameHeight - thickness}`, seg, thickness), drawBox(frameX, `(${frameY})+${frameHeight - vert}`, thickness, vert),
+          drawBox(`(${frameX})+${frameWidth - seg}`, `(${frameY})+${frameHeight - thickness}`, seg, thickness), drawBox(`(${frameX})+${frameWidth - thickness}`, `(${frameY})+${frameHeight - vert}`, thickness, vert),
+        ].join("");
+      } else if (decoration === "corner-bracket") {
+        const seg = Math.max(1, Math.round(boxWidth * 0.16));
+        const vert = Math.max(1, Math.round(boxHeight * 0.34));
+        decorationDraw = [
+          drawBox(decoX, decoY, seg, art(1.5), art(1.5)), drawBox(decoX, decoY, art(1.5), vert, art(1.5)),
+          drawBox(`(${decoX})+${boxWidth - seg}`, decoY, seg, art(1.5), art(1.5)), drawBox(`(${decoX})+${boxWidth - art(1.5)}`, decoY, art(1.5), vert, art(1.5)),
+          drawBox(decoX, `(${decoY})+${boxHeight - art(1.5)}`, seg, art(1.5), art(1.5)), drawBox(decoX, `(${decoY})+${boxHeight - vert}`, art(1.5), vert, art(1.5)),
+          drawBox(`(${decoX})+${boxWidth - seg}`, `(${decoY})+${boxHeight - art(1.5)}`, seg, art(1.5), art(1.5)), drawBox(`(${decoX})+${boxWidth - art(1.5)}`, `(${decoY})+${boxHeight - vert}`, art(1.5), vert, art(1.5)),
+          horizontalRule(artX(30), `(${decoY})+${art(10)}`, artW(40)),
+        ].join("");
+      } else if (decoration === "highlight-band") {
+        decorationDraw = [
+          drawBox(decoX, decoY, art(3), boxHeight, "fill"),
+          horizontalRule(artX(6.5), `(${decoY})+${boxHeight - art(5)}`, artW(38)),
+        ].join("");
+      } else if (decoration === "speaker-lower-third") {
+        decorationDraw = [
+          drawBox(decoX, artY(10), art(2), artH(80), "fill"),
+          horizontalRule(artX(7), `(${decoY})+${art(12)}`, artW(23)),
+          horizontalRule(`(${decoX})+${boxWidth - Math.round(boxWidth * 0.2) + art(24)}`, `(${decoY})+${boxHeight - art(1)}`, Math.round(boxWidth * 0.2)),
+        ].join("");
+      } else if (decoration === "open-chapter") {
+        decorationDraw = [
+          horizontalRule(decoX, `(${decoY})+${art(13)}`, boxWidth),
+          horizontalRule(decoX, `(${decoY})+${boxHeight - art(13)}`, boxWidth),
+          horizontalRule(decoX, `(${decoY})+${art(13)}`, artW(12), 1.5),
+          horizontalRule(`(${decoX})+${boxWidth - artW(12)}`, `(${decoY})+${boxHeight - art(13)}`, artW(12), 1.5),
+        ].join("");
+      } else if (decoration === "quote-panel") {
+        decorationDraw = [
+          drawBox(decoX, decoY, boxWidth, boxHeight, art(1), 0.42),
+          horizontalRule(artX(8), `(${decoY})+${art(12)}`, artW(84), 0.8),
+          horizontalRule(artX(8), `(${decoY})+${boxHeight - art(12)}`, artW(84), 0.8),
+        ].join("");
+      } else if (decoration === "serif-center") {
+        decorationDraw = [
+          horizontalRule(artX(32.7), `(${decoY})+${art(13)}`, artW(34.5)),
+          horizontalRule(artX(41.4), `(${decoY})+${boxHeight - art(21)}`, artW(17.3)),
+          `drawtext=text='◆'${fontFile}:fontsize=${art(5)}:fontcolor=${accentColor}:x='(${decoX})+${Math.round((boxWidth - art(5)) / 2)}':y='(${decoY})+${boxHeight - art(24)}':enable='${enable}',`,
+        ].join("");
+      } else if (decoration === "corner-marker") {
+        decorationDraw = [
+          drawBox(decoX, decoY, art(2), boxHeight, "fill"),
+          horizontalRule(decoX, decoY, artW(31), 2),
+          horizontalRule(`(${decoX})+${art(2)}`, `(${decoY})+${boxHeight + art(22)}`, artW(31)),
+        ].join("");
+      } else if (decoration === "upper-left-line") {
+        decorationDraw = [
+          drawBox(artX(5.75), artY(10.2), art(2), artH(79.6), "fill"),
+          horizontalRule(artX(5.75), artY(10.2), artW(80.5), 1.4),
+          horizontalRule(artX(5.75), `(${decoY})+${boxHeight - artH(10.2)}`, artW(30)),
+          horizontalRule(`(${decoX})+${boxWidth - artW(5.75) - art(14)}`, `(${decoY})+${boxHeight - artH(10.2)}`, art(14)),
+          drawBox(decoX, decoY, boxWidth, boxHeight, art(1), 0.65),
+        ].join("");
+      } else if (decoration === "quote-rail") {
+        decorationDraw = [
+          drawBox(`(${decoX})-${art(6)}`, decoY, art(2), boxHeight, "fill"),
+          horizontalRule(artX(18), `(${decoY})+${boxHeight - artH(12)}`, artW(30)),
+        ].join("");
+      } else if (decoration === "chapter-band") {
+        decorationDraw = [
+          horizontalRule(decoX, decoY, boxWidth),
+          drawBox(decoX, decoY, art(2), boxHeight, "fill"),
+          horizontalRule(decoX, `(${decoY})+${boxHeight - art(1)}`, artW(64)),
+          verticalRule(artX(6.3), artY(21), artH(58), 2),
+        ].join("");
+      } else if (decoration === "side-tag") {
+        decorationDraw = [
+          drawBox(decoX, decoY, boxWidth, boxHeight, art(1), 1, "#52606a"),
+          drawBox(decoX, decoY, art(3), boxHeight, "fill"),
+          horizontalRule(artX(10), artY(10), artW(38)),
+          horizontalRule(artX(10), `(${decoY})+${boxHeight - artH(19)}`, artW(38)),
+        ].join("");
+      } else if (decoration === "editorial-rule") {
+        decorationDraw = [
+          drawBox(decoX, decoY, boxWidth, boxHeight, art(0.6), 0.55),
+          verticalRule(artX(11), `(${decoY})+${art(9)}`, Math.max(1, boxHeight - art(18)), 1.5),
+          horizontalRule(artX(17), `(${decoY})+${art(9)}`, artW(28)),
+          horizontalRule(artX(17), `(${decoY})+${boxHeight - art(9)}`, artW(28)),
+        ].join("");
+      } else if (decoration === "lower-third-line") {
+        decorationDraw = [
+          horizontalRule(artX(4), decoY, artW(68), 1.5),
+          horizontalRule(artX(4), `(${decoY})+${boxHeight - artH(13)}`, artW(28)),
+          drawBox(`(${decoX})+${boxWidth - art(4) - art(5)}`, `(${decoY})+${boxHeight - artH(12)}`, art(5), art(5), "fill"),
+        ].join("");
+      } else if (decoration === "right-callout") {
+        const seg = Math.max(1, Math.round(boxWidth * 0.08));
+        const vert = Math.max(1, Math.round(boxHeight * 0.23));
+        decorationDraw = [
+          drawBox(decoX, decoY, boxWidth, boxHeight, art(1), 1, "#627078"),
+          drawBox(`(${decoX})+${boxWidth - seg}`, decoY, seg, art(1), art(1)),
+          drawBox(`(${decoX})+${boxWidth - art(1)}`, decoY, art(1), vert, art(1)),
+          drawBox(`(${decoX})+${boxWidth - seg}`, `(${decoY})+${boxHeight - art(1)}`, seg, art(1), art(1)),
+          drawBox(`(${decoX})+${boxWidth - art(1)}`, `(${decoY})+${boxHeight - vert}`, art(1), vert, art(1)),
+          horizontalRule(artX(10), `(${decoY})+${art(11)}`, artW(35)),
+        ].join("");
+      } else if (decoration === "top-banner") {
+        decorationDraw = [
+          horizontalRule(decoX, decoY, boxWidth),
+          verticalRule(artX(6.8), artY(19), artH(62), 2),
+          horizontalRule(artX(6.8), `(${decoY})+${boxHeight - art(1)}`, artW(29)),
+        ].join("");
+      } else if (decoration === "split-headline") {
+        decorationDraw = [
+          horizontalRule(artX(30.5), `(${decoY})+${art(13)}`, artW(39)),
+          horizontalRule(artX(40.5), `(${decoY})+${boxHeight - art(13)}`, artW(19)),
+        ].join("");
+      } else if (decoration === "outline-card") {
+        const seg = Math.max(1, Math.round(boxWidth * 0.12));
+        const vert = Math.max(1, Math.round(boxHeight * 0.30));
+        decorationDraw = [
+          drawBox(decoX, decoY, boxWidth, boxHeight, art(1), 0.48),
+          drawBox(decoX, decoY, seg, art(2), art(2)), drawBox(decoX, decoY, art(2), vert, art(2)),
+          drawBox(`(${decoX})+${boxWidth - seg}`, decoY, seg, art(2), art(2)), drawBox(`(${decoX})+${boxWidth - art(2)}`, decoY, art(2), vert, art(2)),
+          drawBox(decoX, `(${decoY})+${boxHeight - art(2)}`, seg, art(2), art(2)), drawBox(decoX, `(${decoY})+${boxHeight - vert}`, art(2), vert, art(2)),
+          drawBox(`(${decoX})+${boxWidth - seg}`, `(${decoY})+${boxHeight - art(2)}`, seg, art(2), art(2)), drawBox(`(${decoX})+${boxWidth - art(2)}`, `(${decoY})+${boxHeight - vert}`, art(2), vert, art(2)),
+        ].join("");
+      } else if (decoration === "soft-end-card") {
+        decorationDraw = [
+          horizontalRule(artX(23), `(${decoY})+${art(14)}`, artW(54)),
+          horizontalRule(artX(23), `(${decoY})+${boxHeight - art(13)}`, artW(54)),
+        ].join("");
+      } else if (decoration === "end-card") {
+        decorationDraw = [
+          horizontalRule(artX(20.7), `(${decoY})+${art(13)}`, artW(58.6)),
+          horizontalRule(artX(20.7), `(${decoY})+${boxHeight - art(11)}`, artW(58.6)),
+        ].join("");
+      }
+      const fullFrameDraw = titleFullscreen
+        ? `drawbox=x=0:y=0:w=iw:h=ih:color=${fullscreenBackgroundColor}@0.96:t=fill:enable='${enable}',`
+        : "";
+      const quoteGlyphDraw = decoration === "quote-rail"
+        ? `drawtext=text='“'${fontFile}:fontsize=${Math.round(effectiveFontSize * 1.35)}:fontcolor=${accentColor}:alpha='${alpha}':x='(${decoX})+${art(7)}':y='(${decoY})-${Math.round(effectiveFontSize * 0.15)}':enable='${enable}',`
+        : "";
+      const eyebrowDraw = eyebrow
+        ? `drawtext=text='${escapeDrawtext(eyebrow)}'${fontFile}:fontsize=${eyebrowFontSize}:fontcolor=${accentColor}:alpha='${alpha}':x='${eyebrowX}':y='${eyebrowY}':enable='${enable}',`
+        : "";
+      const draw = `${fullFrameDraw}${cardPlateDraw}${backgroundDraw}${eyebrowBackgroundDraw}${decorationDraw}${quoteGlyphDraw}${eyebrowDraw}drawtext=text='${escapeDrawtext(content)}'${fontFile}:fontsize=${Math.round(effectiveFontSize)}:line_spacing=${lineSpacing}:fontcolor=${style.color || "white"}:alpha='${alpha}':x='${animatedX}':y='${animatedY}'${shadow}${border}:enable='${enable}'`;
       const outputLabel = inputLabel ? `[compoundtext${namespace}_${itemIndex++}]` : `[layer${layer}]`;
       graph.push(`${currentLabel}${draw}${outputLabel}`);
       currentLabel = outputLabel;
@@ -950,8 +1233,9 @@ export function buildExportGraph(config, info) {
         : (iCropTop > 0 || iCropBottom > 0)
         ? `(H-h/${iCropH.toFixed(5)})/2+${Math.round(Number(image.y || 0))}+${(iCropTop / 100).toFixed(5)}*h/${iCropH.toFixed(5)}`
         : `(H-h)/2+${Math.round(Number(image.y || 0))}`;
-      const imageX = animatedPosition(image, "x", iBaseX, 220);
-      const imageY = animatedPosition(image, "y", iBaseY, 220);
+      const imageMotionDistance = Math.max(24, width * 0.2);
+      const imageX = animatedPosition(image, "x", iBaseX, imageMotionDistance);
+      const imageY = animatedPosition(image, "y", iBaseY, imageMotionDistance);
       graph.push(
         `[layer${layer - 1}]${label}overlay=x='${imageX}':y='${imageY}':enable='gte(t,${Number(image.start || 0).toFixed(6)})*lt(t,${Number(image.end ?? info.duration).toFixed(6)})':eof_action=pass:shortest=0[layer${layer}]`,
       );
@@ -1095,6 +1379,14 @@ export function buildExportGraph(config, info) {
       // track's place in the stack so a dedicated top track stays on top of
       // every splice pane during export as well as in the preview.
       overlayImagesOnTrack(key);
+      // Titles and their card plates also live on video-family tracks in the
+      // editor's timeline model. Keep their z-order after images on that same
+      // track, matching the preview compositor.
+      addTextItems(
+        (config.titles || []).filter(
+          (item) => !item.compoundId && (item.trackId === key || (!item.trackId && key === "video")),
+        ),
+      );
     } else if (kind === "image") {
       overlayImagesOnTrack(key);
     } else if (kind === "text")
@@ -1526,6 +1818,8 @@ function beginExportJob(config, info, job) {
     const mainSource = hasDenoisedMainAudio ? config.mainAudioPath : config.inputPath;
     const inputs = ["-i", mainSource, ...extraInputs];
     const built = buildAudioExportGraph(config, info, 1, 0);
+    if (config.requireAudioTrack && !built.audioLabel)
+      throw new Error("预览中应有声音，但导出音轨未生成；没有替换原成片。请重试导出。");
     const args = [
       "-y",
       "-hide_banner",
@@ -1566,6 +1860,8 @@ function beginExportJob(config, info, job) {
   }
   extraInputs.push(...preparedInputs.extraInputs);
   let built = buildExportGraph(config, info);
+  if (config.requireAudioTrack && !built.audioLabel)
+    throw new Error("预览中应有声音，但导出音轨未生成；没有替换原成片。请重试导出。");
   const colorProfiles = {
       bt709: { space: "bt709", primaries: "bt709", transfer: "bt709", pixel: "yuv420p" },
       p3: { space: "bt709", primaries: "smpte432", transfer: "iec61966-2-1", pixel: "yuv420p" },
@@ -1938,6 +2234,19 @@ function monitorExport(child, job, config, info, retry = null) {
       return;
     }
     if (code === 0 && fs.existsSync(config.outputPath)) {
+      if (config.requireAudioTrack) {
+        try {
+          const outputInfo = probeMedia(config.outputPath);
+          if (!outputInfo.audioCodec)
+            throw new Error("导出文件中没有音轨。");
+        } catch (error) {
+          try { fs.unlinkSync(config.outputPath); } catch {}
+          job.state = "failed";
+          job.error = `预览中应有声音，但成片未写入音轨，原有文件已保留。${error?.message ? `（${error.message}）` : ""}`;
+          job.message = job.error;
+          return;
+        }
+      }
       try { commitExportDestination(config.exportDestination); }
       catch (error) {
         job.state = "failed";

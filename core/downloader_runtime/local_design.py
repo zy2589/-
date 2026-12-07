@@ -370,6 +370,7 @@ def render(design, green_preview=False, output_size='1080x1920'):
     rows=[]
     footer_roles=design.get('footer_roles',[])
     footer_auto_highlights=design.get('footer_auto_highlights',{})
+    footer_force_orange_spans=design.get('footer_force_orange_spans',{})
     for index,text in enumerate(design.get('footer','').splitlines()):
         if not text.strip():continue
         # Keep logical font sizes here; paint() applies the 2x supersampling once.
@@ -379,13 +380,20 @@ def render(design, green_preview=False, output_size='1080x1920'):
             auto_spans=list(footer_auto_highlights.get(str(index),[]))
         except AttributeError:
             auto_spans=[]
+        try:
+            force_orange_spans=list(footer_force_orange_spans.get(str(index),[]))
+        except AttributeError:
+            force_orange_spans=[]
         auto_spans.extend(salient_title_spans(text,design.get('template_language','en')))
         runs=[]
         for j,char in enumerate(text):
-            color=highlight if role=='phone' or role=='cta' or text.startswith('+') or text.strip()=='LINK IN MY BIO' or any(match.start()<=j<match.end() for match in re.finditer('FREE',text,re.IGNORECASE)) or any(
+            force_orange=any(isinstance(span,(list,tuple)) and len(span)>=2 and int(span[0])<=j<int(span[1])
+                             for span in force_orange_spans)
+            color=ORANGE if force_orange else highlight if role=='phone' or role=='cta' or text.startswith('+') or text.strip()=='LINK IN MY BIO' or any(match.start()<=j<match.end() for match in re.finditer('FREE',text,re.IGNORECASE)) or any(
                 isinstance(span,(list,tuple)) and len(span)>=2 and int(span[0])<=j<int(span[1])
                 for span in auto_spans) else normal
             spec={'color':color}
+            if force_orange:spec['user_color']=True
             for style in design.get('footer_styles',[]):
                 if style['line']==index and (style.get('whole_line') or style['start']<=j<style['end']):
                     spec.update({k:v for k,v in style.items() if k in ('size','bold','color')})

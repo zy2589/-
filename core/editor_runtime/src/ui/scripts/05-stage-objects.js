@@ -39,8 +39,8 @@ async function placeLibraryAsset(
         if (asset.kind === "subtitle")
           return importSubtitle(asset, target, at, trackId, editMode);
       }
-      function addText() {
-        snapshot();
+      function addText(options = {}) {
+        if (options.recordHistory !== false) snapshot();
         const item = {
           id: uid(),
           trackId: resolveTrackForInsert("video", state.currentTime, state.currentTime + 3, "", "标题"),
@@ -69,7 +69,8 @@ async function placeLibraryAsset(
         recomputeContentDuration();
         state.selected = { type: "text", id: item.id };
         state.selectedItems = [{ type: "text", id: item.id }];
-        renderAll();
+        if (options.render !== false) renderAll();
+        return item;
       }
       function ensureLibraryAssets() {
         const add = (item, kind) => {
@@ -275,12 +276,11 @@ async function placeLibraryAsset(
         }
         for (const word of element.querySelectorAll(".word[data-start]")) {
           const start = Number(word.dataset.start || 0),
-            end = Number(word.dataset.end || start);
-          word.classList.toggle("past", state.currentTime >= end);
-          word.classList.toggle(
-            "active",
-            state.currentTime >= start && state.currentTime < end,
-          );
+            end = Number(word.dataset.end || start),
+            past = state.currentTime >= end,
+            active = state.currentTime >= start && state.currentTime < end;
+          if (word.classList.contains("past") !== past) word.classList.toggle("past", past);
+          if (word.classList.contains("active") !== active) word.classList.toggle("active", active);
         }
         if (element.dataset.animation === "line-pulse") {
           const lines = [...element.querySelectorAll(".caption-line")];
@@ -435,51 +435,199 @@ async function placeLibraryAsset(
         if (state.selected.type === "compound") syncCompoundPreviewWrappers();
         if (updateBox) updateSelectionBox();
       }
+      let titleAnimationPreview = null;
+      let titleAnimationPreviewToken = 0;
+      const generatedTitleEyebrows = new Set([
+        "SERMON / 01", "PSALM / 73", "CHAPTER 02", "A SCRIPTURE SERIES", "A QUIET MOMENT",
+        "PSALM / 62", "CHAPTER / 03", "TODAY'S REFLECTION", "A REFLECTION", "NOTES ON PSALM 73",
+        "SPEAKER", "KEY THOUGHT", "A NEW CHAPTER", "A MOMENT TO CONSIDER", "A WORD FOR TODAY",
+        "PSALM / 46", "TRUTH / GRACE", "A QUIET REMINDER", "EPISODE 04", "THANK YOU FOR WATCHING",
+      ]);
+      function removeGeneratedTitleEyebrows() {
+        let changed = false;
+        for (const title of state.titles || []) {
+          if (generatedTitleEyebrows.has(String(title.titleEyebrow || "").trim().toUpperCase())) {
+            title.titleEyebrow = "";
+            changed = true;
+          }
+        }
+        if (changed && typeof queueAutosave === "function") queueAutosave();
+      }
       function animationDefinition(item, type, mode) {
         const id = item?.[`${mode}Animation`] || "";
         const list = type === "text" ? textAnimations : imageAnimations;
         return list.find((entry) => entry.id === id) || null;
       }
+      function titleKeywordHighlightColor(title, style = {}) {
+        const backdrop = title?.titleFullscreen
+          ? title.titleFullscreenBackgroundColor || "#0b121b"
+          : style.backgroundEnabled
+            ? style.background || "#101820"
+            : "#18212b";
+        const match = String(backdrop).match(/^#([0-9a-f]{6})$/i);
+        let luminance = 0.12;
+        if (match) {
+          const channels = [0, 2, 4].map((offset) => parseInt(match[1].slice(offset, offset + 2), 16) / 255)
+            .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+          luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+        }
+        // Warm gold on dark plates; deep teal on light plates. Both stay
+        // distinct from the plate and avoid the default black treatment.
+        return luminance >= 0.48 ? "#176b7c" : "#ffd166";
+      }
+      function titleRichTextMarkup(title, style = {}, lineBreakOffsets = []) {
+        const text = String(title?.text || "");
+        if (!text) return "";
+        const lineBreaks = new Set((Array.isArray(lineBreakOffsets) ? lineBreakOffsets : [])
+          .map((offset) => Math.trunc(Number(offset)))
+          .filter((offset) => offset > 0 && offset < text.length));
+        const intervals = [];
+        const defaultColor = titleKeywordHighlightColor(title, style);
+        for (const match of text.matchAll(/\b(Holy\s+Spirit|Jesus|God)\b/gi))
+          intervals.push({ start: match.index, end: match.index + match[0].length, color: defaultColor, priority: 1 });
+        for (const range of Array.isArray(title.titleWordStyles) ? title.titleWordStyles : []) {
+          const start = Math.max(0, Math.min(text.length, Math.trunc(Number(range?.start))));
+          const end = Math.max(start, Math.min(text.length, Math.trunc(Number(range?.end))));
+          const color = /^#[0-9a-f]{6}$/i.test(String(range?.color || "")) ? range.color : "";
+          if (end > start && color) intervals.push({ start, end, color, priority: 2 });
+        }
+        const colorFor = (start, end) => intervals
+          .filter((range) => range.start <= start && range.end >= end)
+          .sort((left, right) => right.priority - left.priority)
+          .at(0)?.color || "";
+        const renderRange = (start, end) => {
+          const content = escapeHtml(text.slice(start, end)).replace(/\n/g, "<br>");
+          const color = colorFor(start, end);
+          return color ? `<span class="title-word-highlight" style="color:${color}">${content}</span>` : content;
+        };
+        const hasTokenAnimation = ["enter", "exit"].some((mode) =>
+          ["typewriter", "word-rise", "word-fade"].includes(String(title?.[`${mode}Animation`] || "")),
+        );
+        if (!hasTokenAnimation) {
+          if (!intervals.length && !lineBreaks.size) return escapeHtml(text).replace(/\n/g, "<br>");
+          const boundaries = [...new Set([0, text.length, ...lineBreaks, ...intervals.flatMap(({ start, end }) => [start, end])])].sort((a, b) => a - b);
+          const chunks = [];
+          for (let index = 0; index < boundaries.length - 1; index += 1) {
+            const start = boundaries[index], end = boundaries[index + 1];
+            if (lineBreaks.has(start)) chunks.push("<br>");
+            if (end > start) chunks.push(renderRange(start, end));
+          }
+          return chunks.join("");
+        }
+
+        const graphemes = typeof Intl.Segmenter === "function"
+          ? [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(text)].map(({ segment, index }) => ({
+            text: segment,
+            start: index,
+            end: index + segment.length,
+          }))
+          : Array.from(text).reduce((items, segment) => {
+            const start = items.at(-1)?.end || 0;
+            items.push({ text: segment, start, end: start + segment.length });
+            return items;
+          }, []);
+        const wordSegments = typeof Intl.Segmenter === "function"
+          ? [...new Intl.Segmenter("zh", { granularity: "word" }).segment(text)].map(({ segment, index }) => ({
+            text: segment,
+            start: index,
+            end: index + segment.length,
+          }))
+          : [...text.matchAll(/[\s]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|[\p{L}\p{N}_]+|[^\s]/gu)].map((match) => ({
+            text: match[0],
+            start: match.index,
+            end: match.index + match[0].length,
+          }));
+        let charIndex = 0, wordIndex = 0;
+        const renderGrapheme = ({ text: grapheme, start, end }) => {
+          const color = colorFor(start, end);
+          const content = grapheme === "\n" || grapheme === "\r\n" ? "<br>" : escapeHtml(grapheme);
+          const colored = color ? `<span class="title-word-highlight" style="color:${color}">${content}</span>` : content;
+          return `<span class="title-animation-char" data-char-index="${charIndex++}">${colored}</span>`;
+        };
+        return wordSegments.map((word) => {
+          const parts = graphemes.filter((grapheme) => grapheme.start >= word.start && grapheme.start < word.end);
+          if (/^\s+$/u.test(word.text)) return parts.map(renderGrapheme).join("");
+          const groups = [];
+          let group = [];
+          for (const part of parts) {
+            if (lineBreaks.has(part.start) && group.length) {
+              groups.push(group);
+              group = [];
+            }
+            group.push(part);
+          }
+          if (group.length) groups.push(group);
+          const leadingBreak = lineBreaks.has(word.start) ? "<br>" : "";
+          return leadingBreak + groups.map((entries, index) => {
+            const content = entries.map(renderGrapheme).join("");
+            if (!content) return "";
+            const wordMarkup = `<span class="title-animation-word" data-word-index="${wordIndex++}">${content}</span>`;
+            return index ? `<br>${wordMarkup}` : wordMarkup;
+          }).join("");
+        }).join("");
+      }
       function animationVisualState(item, type) {
         const start = Number(item?.start || 0),
           end = Math.max(start + 0.04, Number(item?.end || start + 0.04)),
+          span = end - start,
           enterDuration = Math.min(
-            end - start,
-            Math.max(0.15, Number(item?.enterDuration || 0.45)),
+            span / 2,
+            Math.max(0.04, Number(item?.enterDuration || 0.45)),
           ),
           exitDuration = Math.min(
-            end - start,
-            Math.max(0.15, Number(item?.exitDuration || 0.45)),
+            span / 2,
+            Math.max(0.04, Number(item?.exitDuration || 0.45)),
           );
+        let animationTime = Number(state.currentTime || 0);
+        if (titleAnimationPreview && (state.playing || Math.abs(animationTime - titleAnimationPreview.anchorTime) > 0.04))
+          titleAnimationPreview = null;
         let definition = null,
           intensity = 0,
-          mode = "enter";
-        if (state.currentTime < start + enterDuration) {
+          mode = "enter",
+          progress = 1;
+        const preview = titleAnimationPreview?.id === item?.id && titleAnimationPreview.type === type
+          ? titleAnimationPreview
+          : null;
+        if (preview) {
+          const elapsed = Math.max(0, (performance.now() - preview.startedAt) / 1000);
+          if (elapsed >= preview.duration) preview.finished = true;
+          mode = preview.mode;
+          definition = animationDefinition(item, type, mode);
+          progress = clamp(elapsed / Math.max(0.001, preview.duration), 0, 1);
+          const eased = progress * progress * (3 - 2 * progress);
+          intensity = mode === "enter" ? 1 - eased : eased;
+        } else if (animationTime < start + enterDuration) {
           definition = animationDefinition(item, type, "enter");
-          const progress = clamp((state.currentTime - start) / enterDuration, 0, 1);
-          intensity = 1 - (1 - Math.pow(1 - progress, 3));
+          progress = clamp((animationTime - start) / enterDuration, 0, 1);
           intensity = 1 - progress * progress * (3 - 2 * progress);
-        } else if (state.currentTime > end - exitDuration) {
+        } else if (animationTime > end - exitDuration) {
           mode = "exit";
           definition = animationDefinition(item, type, "exit");
-          const progress = clamp((state.currentTime - (end - exitDuration)) / exitDuration, 0, 1);
+          progress = clamp((animationTime - (end - exitDuration)) / exitDuration, 0, 1);
           intensity = progress * progress * (3 - 2 * progress);
         }
-        if (!definition) return { suffix: "", opacity: Number(item?.opacity ?? 1), filter: "", clipPath: "" };
-        const sign = mode === "exit" ? 1 : 1,
-          distance = type === "image" ? 210 : 105,
+        if (!definition) return { suffix: "", opacity: Number(item?.opacity ?? 1), filter: "", clipPath: "", mode, progress: 1, animationId: "", tokenKind: "", active: false };
+        const frame = $("frame");
+        const previewScale = Math.max(0.01, Math.min(
+          (frame?.clientWidth || Number(state.width || 1080)) / Math.max(1, Number(state.width || 1080)),
+          (frame?.clientHeight || Number(state.height || 1920)) / Math.max(1, Number(state.height || 1920)),
+        ));
+        const distance = Number(state.width || 1080) * (type === "image" ? 0.2 : 0.1) * previewScale,
           motion = definition.motion,
           id = definition.id;
+        const tokenKind = type === "text"
+          ? id === "typewriter" ? "char" : id === "word-rise" || id === "word-fade" ? "word" : ""
+          : "";
         let x = 0,
           y = 0,
           scale = 1,
           rotate = 0,
           clipPath = "",
           filter = "";
-        if (motion === "left") x = -distance * intensity * sign;
-        if (motion === "right") x = distance * intensity * sign;
-        if (motion === "up") y = distance * 0.62 * intensity * sign;
-        if (motion === "down") y = -distance * 0.62 * intensity * sign;
+        if (motion === "left") x = -distance * intensity;
+        if (motion === "right") x = distance * intensity;
+        if (motion === "up") y = distance * 0.62 * intensity;
+        if (motion === "down") y = -distance * 0.62 * intensity;
         if (motion === "zoom") scale = 1 - 0.45 * intensity;
         if (motion === "zoomout") scale = 1 + 0.5 * intensity;
         if (motion === "rotate") {
@@ -493,7 +641,13 @@ async function placeLibraryAsset(
         if (motion === "blur") filter = `blur(${(8 * intensity).toFixed(2)}px)`;
         if (/light|flare|halo|sparkle|electric|rays|star|particle|comet|dust/.test(id))
           filter = `brightness(${(1 + .9 * (1 - intensity)).toFixed(2)}) drop-shadow(0 0 ${(4 + 15 * (1 - intensity)).toFixed(1)}px rgba(120,210,255,.9))`;
-        if (id.includes("wipe") || id === "typewriter" || id.includes("reveal")) {
+        if (tokenKind) {
+          x = 0;
+          y = 0;
+          scale = 1;
+          rotate = 0;
+          filter = "";
+        } else if (id.includes("wipe") || id.includes("reveal")) {
           const amount = Math.round(intensity * 100);
           clipPath = id.includes("right")
             ? `inset(0 ${amount}% 0 0)`
@@ -505,14 +659,121 @@ async function placeLibraryAsset(
         }
         return {
           suffix: ` translate(${x.toFixed(2)}px,${y.toFixed(2)}px) rotate(${rotate.toFixed(2)}deg) scale(${scale.toFixed(4)})`,
-          opacity: Number(item?.opacity ?? 1) * (1 - intensity),
+          opacity: Number(item?.opacity ?? 1) * (tokenKind ? 1 : 1 - intensity),
           filter,
-          clipPath,
+          clipPath: tokenKind ? "" : clipPath,
+          mode,
+          progress,
+          animationId: id,
+          tokenKind,
+          active: intensity > 0.001,
         };
       }
+      window.previewTitleAnimation = (item, mode = "enter") => {
+        const type = state.titles.includes(item) ? "text" : state.images.includes(item) ? "image" : "";
+        if (!item || !type) return false;
+        const frame = $("frame");
+        const selector = `[data-type="${type}"][data-id="${item.id}"]`;
+        let element = $("visualLayer")?.querySelector(selector);
+        if (!element) {
+          renderPreviewObjects(false);
+          element = $("visualLayer")?.querySelector(selector);
+        }
+        if (!frame || !element) return false;
+        const px = (frame.clientWidth || 1) / Math.max(1, Number(state.width || 1));
+        const py = (frame.clientHeight || 1) / Math.max(1, Number(state.height || 1));
+        const spliceStyle = !(type === "text" && item.titleFullscreen) && typeof window.splicePreviewStyle === "function"
+          ? window.splicePreviewStyle({ type: "layer", clip: item, settings: item, media: item }, item.sourceWidth || element.naturalWidth || 0, item.sourceHeight || element.naturalHeight || 0)
+          : null;
+        const baseTransform = type === "text" && item.titleFullscreen
+          ? "translate(-50%,-50%)"
+          : spliceStyle?.transform || `translate(calc(-50% + ${Number(item.x || 0) * px}px),calc(-50% + ${Number(item.y || 0) * py}px)) rotate(${Number(item.rotation || 0)}deg) scale(${item.scale || 1})`;
+        const span = Math.max(0.04, Number(item.end || 0) - Number(item.start || 0));
+        const duration = Math.min(span / 2, Math.max(0.04, Number(item[`${mode}Duration`] || 0.45)));
+        titleAnimationPreview = {
+          token: ++titleAnimationPreviewToken,
+          id: item.id,
+          type,
+          mode: mode === "exit" ? "exit" : "enter",
+          anchorTime: Number(state.currentTime || 0),
+          startedAt: performance.now(),
+          duration,
+          finished: false,
+        };
+        const preview = titleAnimationPreview;
+        const animatedElement = type === "text" && item.titleFullscreen
+          ? element.querySelector(".title-copy") || element
+          : element;
+        animatedElement.style.willChange = "transform, opacity";
+        const tick = () => {
+          if (!titleAnimationPreview || titleAnimationPreview.token !== preview.token) return;
+          if (!element.isConnected) {
+            animatedElement.style.willChange = "";
+            return;
+          }
+          if (state.playing || Math.abs(Number(state.currentTime || 0) - titleAnimationPreview.anchorTime) > 0.04) {
+            titleAnimationPreview = null;
+            animatedElement.style.willChange = "";
+            applyAnimatedObjectStyle(element, item, baseTransform);
+          if (isSelected(type, item.id)) updateSelectionBox();
+            return;
+          }
+          if (performance.now() - titleAnimationPreview.startedAt >= titleAnimationPreview.duration * 1000)
+            titleAnimationPreview.finished = true;
+          applyAnimatedObjectStyle(element, item, baseTransform);
+          if (!titleAnimationPreview.finished) requestAnimationFrame(tick);
+          else {
+            animatedElement.style.willChange = "";
+            if (isSelected(type, item.id)) updateSelectionBox();
+          }
+        };
+        requestAnimationFrame(tick);
+        return true;
+      };
       function applyAnimatedObjectStyle(element, item, baseTransform) {
         const type = state.titles.includes(item) ? "text" : "image",
           visual = animationVisualState(item, type);
+        if (type === "text") applyTitleTokenAnimation(element, item, visual);
+        const fullscreenContent = type === "text" && item.titleFullscreen
+          ? element.querySelector(".title-copy")
+          : null;
+        const animationTarget = fullscreenContent || element;
+        const willChange = visual.active ? "transform, opacity" : "";
+        if (animationTarget.style.willChange !== willChange)
+          animationTarget.style.willChange = willChange;
+        if (type === "text") {
+          const manualPreview = titleAnimationPreview?.id === item.id && titleAnimationPreview.mode === "enter" && !titleAnimationPreview.finished;
+          const timelineEntry = state.playing && visual.mode === "enter" && visual.active;
+          element.classList.toggle(
+            "title-preview-animating",
+            manualPreview || timelineEntry,
+          );
+        }
+        const visualStyleKey = [
+          type, baseTransform, visual.suffix, visual.opacity, visual.filter,
+          visual.clipPath, visual.progress, visual.animationId, visual.tokenKind,
+          item.blendMode || "normal", item.titleFullscreen ? 1 : 0,
+          item.cropTop || 0, item.cropBottom || 0, item.cropLeft || 0, item.cropRight || 0,
+        ].join("\u001f");
+        if (element.dataset.previewAnimatedStyleKey === visualStyleKey) return;
+        element.dataset.previewAnimatedStyleKey = visualStyleKey;
+        if (type === "text" && item.titleFullscreen) {
+          element.style.transform = baseTransform;
+          element.style.opacity = String(item.opacity ?? 1);
+          element.style.filter = "";
+          element.style.clipPath = "none";
+          element.style.mixBlendMode = item.blendMode || "normal";
+          const content = fullscreenContent;
+          if (content) {
+            const objectOpacity = Number(item.opacity ?? 1);
+            content.style.transform = visual.suffix.trim() || "none";
+            content.style.opacity = String(objectOpacity > 0 ? Math.max(0, Math.min(1, visual.opacity / objectOpacity)) : 1);
+            content.style.filter = visual.filter;
+            content.style.clipPath = visual.clipPath || "none";
+            content.style.transformOrigin = "center center";
+          }
+          return;
+        }
         element.style.transform = `${baseTransform}${visual.suffix}`;
         element.style.opacity = visual.opacity;
         element.style.filter = visual.filter;
@@ -526,6 +787,43 @@ async function placeLibraryAsset(
           element.style.clipPath = visual.clipPath;
         }
         element.style.mixBlendMode = item.blendMode || "normal";
+      }
+      function applyTitleTokenAnimation(element, item, visual) {
+        const characterNodes = element.querySelectorAll(".title-animation-char"),
+          wordNodes = element.querySelectorAll(".title-animation-word"),
+          activeNodes = visual.tokenKind === "char" ? characterNodes : visual.tokenKind === "word" ? wordNodes : null;
+        for (const node of characterNodes) {
+          node.style.opacity = "";
+          node.style.transform = "";
+        }
+        for (const node of wordNodes) {
+          node.style.opacity = "";
+          node.style.transform = "";
+        }
+        if (!activeNodes?.length) return;
+        const entering = visual.mode !== "exit",
+          count = activeNodes.length,
+          frame = $("frame"),
+          previewScale = Math.max(0.01, Math.min(
+            (frame?.clientWidth || Number(state.width || 1080)) / Math.max(1, Number(state.width || 1080)),
+            (frame?.clientHeight || Number(state.height || 1920)) / Math.max(1, Number(state.height || 1920)),
+          )),
+          riseDistance = Math.max(4, Number(item.style?.fontSize || 54) * 0.18 * previewScale);
+        activeNodes.forEach((node, index) => {
+          const staggerIndex = entering ? index : count - 1 - index,
+            local = clamp(Number(visual.progress || 0) * count - staggerIndex, 0, 1),
+            eased = local * local * (3 - 2 * local);
+          if (visual.animationId === "typewriter") {
+            const ink = clamp(local / 0.18, 0, 1);
+            node.style.opacity = String(entering ? ink : 1 - ink);
+          } else {
+            node.style.opacity = String(entering ? eased : 1 - eased);
+            if (visual.animationId === "word-rise") {
+              const offset = (entering ? 1 - eased : eased) * riseDistance;
+              node.style.transform = `translateY(${offset.toFixed(2)}px)`;
+            }
+          }
+        });
       }
       function syncCompoundPreviewWrappers() {
         const layer = $("visualLayer"), frame = $("frame");
@@ -588,6 +886,7 @@ async function placeLibraryAsset(
         return covering.sort((left, right) => Number(right.start) - Number(left.start))[0];
       }
       function timelinePreviewSceneAt(time = state.currentTime) {
+        syncTitleCardImageLinks();
         const t = Number(time || 0);
         const activeMainClip = mainClips().find((clip) => t >= Number(clip.start || 0) && t < Number(clip.end || 0)) || null;
         const activeMainTrack = activeMainClip ? state.mainVideoTrackMap?.[activeMainClip.id] || "video" : "video";
@@ -624,6 +923,40 @@ async function placeLibraryAsset(
           review,
           visibleVideoLayers: timelineVideoLayers.filter((item) => state.trackVisibility[item.trackId] !== false),
         };
+      }
+      function syncTitleCardImageLinks() {
+        const titlesById = new Map((state.titles || []).map((title) => [String(title.id), title]));
+        for (const image of state.images || []) {
+          if (!image.titleCardId) continue;
+          const title = titlesById.get(String(image.titleCardId));
+          if (!title) continue;
+          image.start = Number(title.start || 0);
+          image.end = Number(title.end || image.start);
+          image.trackId = title.trackId || image.trackId;
+          if (image.titleCardImageMode === "background") {
+            image.x = 0;
+            image.y = 0;
+          } else if (["left", "right"].includes(image.titleCardImageMode)) {
+            image.x = Number(title.x || 0) + Number(image.titleCardOffsetX || 0);
+            image.y = Number(title.y || 0) + Number(image.titleCardOffsetY || 0);
+          }
+        }
+      }
+      window.syncTitleCardImageLinks = syncTitleCardImageLinks;
+      function applyPreviewImageDimensions(element, image, frameWidth, frameHeight) {
+        if (image.titleCardId && image.titleCardImageMode === "background") {
+          element.style.width = `${frameWidth}px`;
+          element.style.height = `${frameHeight}px`;
+          element.style.objectFit = "cover";
+          element.style.objectPosition = "center";
+        } else if (image.sourceWidth && image.sourceHeight) {
+          const px = frameWidth / Math.max(1, Number(state.width || 1));
+          const py = frameHeight / Math.max(1, Number(state.height || 1));
+          element.style.width = `${image.sourceWidth * px}px`;
+          element.style.height = `${image.sourceHeight * py}px`;
+          element.style.objectFit = "";
+          element.style.objectPosition = "";
+        }
       }
       window.timelinePreviewSceneAt = timelinePreviewSceneAt;
       function auxiliaryCaptionOffset(caption) {
@@ -662,6 +995,7 @@ async function placeLibraryAsset(
         preview.style.transform = `translate(calc(-50% + ${state.captionTransform.x * px}px),calc(-50% + ${(state.captionTransform.y + auxiliaryCaptionOffset(caption)) * py}px)) scale(${state.captionTransform.scale || 1})`;
       }
       function renderPreviewObjects(force = true) {
+        removeGeneratedTitleEyebrows();
         const liveTime = typeof continuousPreviewTime === "function" ? continuousPreviewTime() : null;
         if (liveTime != null) state.currentTime = liveTime;
         ensureIndependentTransforms();
@@ -696,7 +1030,7 @@ async function placeLibraryAsset(
             // key; the cached path still syncs them for frame-accurate entry.
             videos: previewScene.visibleVideoLayers.map((item) => [item.id, item.url || item.path || "", item.trackId, item.compoundId, item.compoundStackOrder, item.x, item.y, item.scale, item.rotation, item.opacity, item.cropTop, item.cropBottom, item.cropLeft, item.cropRight]),
             images: activeImages.map((item) => [item.id, item.trackId, item.compoundId, item.compoundStackOrder, item.x, item.y, item.scale, item.rotation, item.opacity, item.cropTop, item.cropBottom, item.cropLeft, item.cropRight]),
-            titles: activeTitles.map((item) => [item.id, item.trackId, item.compoundId, item.compoundStackOrder, item.x, item.y, item.scale, item.rotation, item.opacity]),
+            titles: activeTitles.map((item) => [item.id, item.trackId, item.compoundId, item.compoundStackOrder, item.x, item.y, item.scale, item.rotation, item.opacity, item.titleFullscreen, item.titleDecoration, item.titleLayoutPreset]),
             caption: [caption?.id || "", caption?.compoundId || "", caption?.compoundStackOrder || 0],
             review: review?.id || "",
             selected: selectionKey(state.selected.type, state.selected.id),
@@ -706,36 +1040,38 @@ async function placeLibraryAsset(
         // their own timeline start.
         if (!timelineVideoLayers.length && layerSeekHold) layerSeekHold.hidden = true;
         if (!force && sceneKey === previewSceneKey) {
-          const compoundWrappers = syncCompoundPreviewWrappers();
-          syncCompoundPreviewCaptions(caption, compoundWrappers);
+          const compoundWrappers = state.playing ? null : syncCompoundPreviewWrappers();
+          if (!state.playing) syncCompoundPreviewCaptions(caption, compoundWrappers);
           for (const item of activeVideoLayers)
             syncLayerVideoElement(
               layer.querySelector(`.layer-video-decoder[data-id="${item.id}"]`),
               item,
             );
           const cachedMainClip = activeMainVideoClip();
-          if (typeof window.updateSpliceMainFreezePreview === "function") window.updateSpliceMainFreezePreview(
+          if (!state.playing && typeof window.updateSpliceMainFreezePreview === "function") window.updateSpliceMainFreezePreview(
             cachedMainClip ? { type: "main", clip: cachedMainClip, settings: mainVideoSettings(cachedMainClip), media: state.video } : null,
             cachedMainClip ? mainVideoSettings(cachedMainClip) : state.videoTransform,
           );
           updateCaptionWordStates($("captionPreview"));
-          for (const item of [...activeImages, ...activeTitles]) {
+          for (const item of activeImages.concat(activeTitles)) {
             const element = layer.querySelector(
               `[data-type="${state.titles.includes(item) ? "text" : "image"}"][data-id="${item.id}"]`,
             );
             if (!element) continue;
-            if (element.tagName === "IMG" && item.sourceWidth && item.sourceHeight) {
-              element.style.width = `${item.sourceWidth * ($("frame").clientWidth / state.width)}px`;
-              element.style.height = `${item.sourceHeight * ($("frame").clientHeight / state.height)}px`;
-            }
+            if (element.tagName === "IMG")
+              applyPreviewImageDimensions(element, item, $("frame").clientWidth || 1, $("frame").clientHeight || 1);
             const spliceStyle = typeof window.splicePreviewStyle === "function"
               ? window.splicePreviewStyle({ type: "layer", clip: item, settings: item, media: item }, item.sourceWidth || element.naturalWidth, item.sourceHeight || element.naturalHeight)
               : null;
             const base = spliceStyle?.transform || `translate(calc(-50% + ${Number(item.x || 0) * ($("frame").clientWidth / state.width)}px),calc(-50% + ${Number(item.y || 0) * ($("frame").clientHeight / state.height)}px)) rotate(${Number(item.rotation || 0)}deg) scale(${item.scale || 1})`;
             applyAnimatedObjectStyle(element, item, base);
-            if (spliceStyle?.clipPath) element.style.clipPath = spliceStyle.clipPath;
+            if (spliceStyle?.clipPath && element.style.clipPath !== spliceStyle.clipPath)
+              element.style.clipPath = spliceStyle.clipPath;
           }
-          updatePreviewTransformOnly(false);
+          // Object and decoder transforms are static during transport. They
+          // are synced by a full scene render whenever clip/track/layout state
+          // changes; reapplying them here would compete with video decoding.
+          if (!state.playing) updatePreviewTransformOnly(false);
           return;
         }
         const retainedVideos = new Map(
@@ -889,10 +1225,8 @@ async function placeLibraryAsset(
           const el = document.createElement("img");
           el.src = image.url;
           el.className = `visualobject imageobject ${isSelected("image", image.id) ? "selected" : ""}`;
-          if (image.sourceWidth && image.sourceHeight) {
-            el.style.width = `${image.sourceWidth * px}px`;
-            el.style.height = `${image.sourceHeight * py}px`;
-          } else {
+          applyPreviewImageDimensions(el, image, fw, fh);
+          if (!(image.titleCardId && image.titleCardImageMode === "background") && !(image.sourceWidth && image.sourceHeight)) {
             const onMeasure = () => {
               if (el.naturalWidth && el.naturalHeight) {
                 image.sourceWidth = el.naturalWidth;
@@ -930,19 +1264,125 @@ async function placeLibraryAsset(
         for (const title of activeTitles) {
           const el = document.createElement("div");
           const s = title.style || state.captionStyle;
+          const displayCardStyle = title.titleLayoutPreset && !title.titleFullscreen && s.backgroundEnabled === false
+            ? {
+                ...s,
+                backgroundEnabled: true,
+                background: s.background || "#101820",
+                backgroundOpacity: s.backgroundOpacity ?? 0.9,
+                backgroundMode: "block",
+                backgroundFitText: true,
+              }
+            : s;
+          const titleScale = Math.max(0.05, Math.min(8, Number(title.scale || 1)));
+          const presetDecoration = window.ClipTitleCardLayout.decorationForPreset(title.titleLayoutPreset);
+          const titleAutoTypography = title.titleLayoutPreset && !title.titleFullscreen
+            ? window.ClipTitleCardLayout.resolveTypography({
+                text: title.text,
+                width: Number(title.width || state.width * 0.72) * titleScale,
+                padding: Number(displayCardStyle.backgroundWidth ?? displayCardStyle.padding ?? 14) * titleScale,
+                paddingY: Number(displayCardStyle.backgroundHeight ?? displayCardStyle.padding ?? 14) * titleScale,
+                artUnit: Number(state.width || 1080) / 220 * titleScale,
+                decoration: presetDecoration,
+                fontSize: Number(displayCardStyle.fontSize || 54) * titleScale,
+                lineHeight: Number(displayCardStyle.lineHeight || 1.2),
+                maxLines: 4,
+              })
+            : null;
+          const accentBackdrop = String(title.titleFullscreen
+            ? title.titleFullscreenBackgroundColor || "#0b121b"
+            : displayCardStyle.backgroundEnabled
+              ? displayCardStyle.background || "#101820"
+              : "#101820");
+          const accentMatch = accentBackdrop.match(/^#([0-9a-f]{6})$/i);
+          const accentLuminance = accentMatch
+            ? [0, 2, 4].map((offset) => parseInt(accentMatch[1].slice(offset, offset + 2), 16) / 255)
+                .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+                .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0)
+            : 0.08;
+          const titleAccentColor = title.titleAccentColor || (accentLuminance >= 0.48 ? "#8d7045" : "#d8bd81");
+          const titleDecorations = ["upper-left-line", "lower-third-line", "corner-bracket", "double-rule", "end-card", "frame-corners", "quote-rail", "chapter-band", "side-tag", "editorial-rule", "speaker-lower-third", "highlight-band", "open-chapter", "quote-panel", "serif-center", "corner-marker", "right-callout", "top-banner", "split-headline", "outline-card", "soft-end-card"];
+          const decoration = title.titleFullscreen
+            ? "frame-corners"
+            : presetDecoration || (titleDecorations.includes(title.titleDecoration) ? title.titleDecoration : "");
+          const displayStyle = title.titleFullscreen
+            ? { ...displayCardStyle, fontSize: Math.max(Number(s.fontSize || 54), Math.round(state.height * 0.078)), textAlign: "center", backgroundEnabled: false }
+            : titleAutoTypography
+              ? { ...displayCardStyle, fontSize: titleAutoTypography.fontSize / titleScale, lineHeight: titleAutoTypography.lineHeight, backgroundHeight: titleAutoTypography.paddingY / titleScale }
+              : displayCardStyle;
           const titleSpliceStyle = typeof window.splicePreviewStyle === "function"
             ? window.splicePreviewStyle({ type: "layer", clip: title, settings: title, media: title }, 0, 0)
             : null;
-          el.className = `visualobject textobject ${isSelected("text", title.id) ? "selected" : ""}`;
-          el.innerHTML = `<span class="textstyle-content">${escapeHtml(title.text).replace(/\n/g, "<br>")}</span>`;
+          el.className = `visualobject textobject ${title.titleFullscreen ? "fullscreen-title" : ""} ${isSelected("text", title.id) ? "selected" : ""}`;
+          el.dataset.titleDecoration = decoration;
+          if (title.titleLayoutPreset) el.dataset.titleLayoutPreset = title.titleLayoutPreset;
+          el.style.setProperty("--title-accent", titleAccentColor);
+          const titleArtUnit = Math.max(0.5, Number(state.width || 1080) / 220 * px);
+          for (const multiplier of [0.6, 0.8, 1, 1.4, 1.5, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 30, 34, 38]) {
+            el.style.setProperty(`--title-art-${String(multiplier).replace(".", "-")}`, `${titleArtUnit * multiplier}px`);
+          }
+          const decorationDuration = Math.max(0.15, Number(title.enterDuration || 0.45));
+          el.style.setProperty("--title-decoration-duration", `${decorationDuration * 0.56}s`);
+          el.style.setProperty("--title-decoration-delay-1", `${decorationDuration * 0.07}s`);
+          el.style.setProperty("--title-decoration-delay-2", `${decorationDuration * 0.18}s`);
+          el.style.setProperty("--title-decoration-delay-3", `${decorationDuration * 0.29}s`);
+          const decorationMarkup = decoration
+            ? `<span class="title-decoration ${decoration}" aria-hidden="true"><i></i><b></b><em></em><strong></strong></span>`
+            : "";
+          const titleCopyMarkup = `<span class="title-copy">${title.titleEyebrow ? `<span class="title-eyebrow">${escapeHtml(title.titleEyebrow)}</span>` : ""}<span class="textstyle-content">${titleRichTextMarkup(title, s, titleAutoTypography?.breaks)}</span></span>`;
+          // Anchor card decorations to the same measured box that owns the
+          // background and padding. Anchoring them to the wider draggable
+          // object made rules appear detached or disappear on wrapped titles.
+          el.innerHTML = title.titleFullscreen
+            ? `${decorationMarkup}${titleCopyMarkup}`
+            : decorationMarkup
+              ? titleCopyMarkup.replace("<span class=\"title-copy\">", `<span class="title-copy">${decorationMarkup}`)
+              : titleCopyMarkup;
           applyAnimatedObjectStyle(
             el,
             title,
-            titleSpliceStyle?.transform || `translate(calc(-50% + ${title.x * px}px),calc(-50% + ${title.y * py}px)) rotate(${Number(title.rotation || 0)}deg) scale(${title.scale || 1})`,
+            title.titleFullscreen
+              ? "translate(-50%,-50%)"
+              : titleSpliceStyle?.transform || `translate(calc(-50% + ${title.x * px}px),calc(-50% + ${title.y * py}px)) rotate(${Number(title.rotation || 0)}deg) scale(${title.scale || 1})`,
           );
           if (titleSpliceStyle?.clipPath) el.style.clipPath = titleSpliceStyle.clipPath;
-          applyTextStyle(el, s, px);
+          applyTextStyle(el, displayStyle, px);
+          if (!title.titleFullscreen && title.titleDecoration === "quote-rail") {
+            const content = el.querySelector(".textstyle-content");
+            if (content) {
+              const quoteInset = Math.max(
+                Number(displayStyle.backgroundWidth ?? displayStyle.padding ?? 14),
+                Number(displayStyle.fontSize || 54) * 1.35,
+              );
+              content.style.paddingLeft = `${quoteInset * px}px`;
+            }
+          }
           applyTextBoxWidth(el, title.width, px);
+          if (title.titleFullscreen) {
+            el.style.width = `${fw}px`;
+            el.style.height = `${fh}px`;
+            el.style.padding = "0";
+            el.style.borderRadius = "0";
+            el.style.boxSizing = "border-box";
+            el.style.display = "grid";
+            el.style.placeItems = "center";
+            el.style.overflow = "hidden";
+            const fullscreenBackground = String(title.titleFullscreenBackgroundColor || "");
+            const fullscreenOpacity = clamp(Number(title.titleFullscreenBackgroundOpacity ?? 0.96), 0, 1);
+            el.style.background = title.titleFullscreenBackgroundEnabled === false
+              ? "transparent"
+              : /^#[0-9a-f]{6}$/i.test(fullscreenBackground)
+                ? hexAlpha(fullscreenBackground, fullscreenOpacity)
+                : "linear-gradient(145deg,rgba(11,18,27,.96),rgba(27,37,45,.94))";
+            const content = el.querySelector(".title-copy");
+            if (content) {
+              content.style.maxWidth = "78%";
+              content.style.textAlign = "center";
+              content.style.background = "transparent";
+              content.style.padding = "0";
+              content.style.borderRadius = "0";
+            }
+          }
           el.dataset.type = "text";
           el.dataset.id = title.id;
           appendVisual(el, title);

@@ -222,7 +222,9 @@ def main():
     App.format_phone_cell(phone_cell, 0)
     if phone_cell.phone_vars[0].get() != '+1(202)555-0147':
         raise RuntimeError('号码清洗预检失败：输入框失焦后没有自动提取并格式化电话号码。')
-    phone_submit = SimpleNamespace(phone_vars=[PhoneVariable(phone_nz)], auto_phone_values=['+64 21 000 0000'])
+    phone_submit = App.__new__(App)
+    phone_submit.phone_vars = [PhoneVariable(phone_nz)]
+    phone_submit.auto_phone_values = ['+64 21 000 0000']
     if App.supplied_phone(phone_submit, 0) != '+64 27 000 0000' or phone_submit.phone_vars[0].get() != '+64 27 000 0000':
         raise RuntimeError('号码清洗预检失败：直接开始下载时没有先清洗并应用电话号码。')
 
@@ -297,7 +299,9 @@ def main():
         frame = root / "frame.jpg"
         run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", "1", "-i", denoised,
              "-frames:v", "1", "-q:v", "2", frame])
-        if sum(ImageStat.Stat(Image.open(frame).convert("RGB")).stddev) < 20:
+        # FFmpeg writes this intermediate as JPEG. Restrict Pillow to the
+        # expected decoder instead of sniffing every bundled image format.
+        if sum(ImageStat.Stat(Image.open(frame, formats=["JPEG"]).convert("RGB")).stddev) < 20:
             raise RuntimeError("直降噪预检失败：输出只有静态封面，没有原视频画面。")
 
         rows = [(f"人名{i}", "测试引流标题", "") for i in range(1, 6)]

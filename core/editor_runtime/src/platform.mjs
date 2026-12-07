@@ -267,6 +267,15 @@ export async function defaultDownloadsDirectory() {
   }
   return path.join(os.homedir(), 'Downloads');
 }
+export async function defaultVideosDirectory() {
+  if (isWindows) {
+    const result = await runDialogProcess('powershell.exe', ['-NoProfile', '-Command',
+      "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Environment]::GetFolderPath('MyVideos')"], {timeout:10000});
+    const folder = result.stdout.trim();
+    if (result.status === 0 && path.isAbsolute(folder)) return folder;
+  }
+  return path.join(os.homedir(), isDarwin ? 'Movies' : 'Videos');
+}
 export async function chooseFile(kind) {
   if (isWindows) {
     const filter = FILTERS[kind] || FILTERS.project;

@@ -88,14 +88,21 @@ om: 1px solid var(--line);
       .animation-card .animation-demo {
         display: block;
         max-width: 90%;
+        position: relative;
         font-size: 15px;
         font-weight: 800;
         white-space: nowrap;
       }
+      .animation-card .animation-demo-image {
+        width: 34px;height:22px;max-width:none;border:1px solid #b8c7cd;border-radius:4px;
+        background:linear-gradient(145deg,transparent 42%,#91b8a9 43% 58%,transparent 59%),linear-gradient(35deg,#314b50 0 45%,#b8c6ac 46% 65%,#46616c 66%);
+        box-shadow:0 2px 8px rgba(0,0,0,.35);
+      }
+      .animation-card .animation-demo-image::after { content:"";position:absolute;right:4px;top:4px;width:5px;height:5px;border-radius:50%;background:#e5d89c; }
       .animation-card .small { font-size: 11px; }
       .animation-card:hover .animation-demo,
       .animation-card.previewing .animation-demo {
-        animation: qcAnimationDemo 1.8s cubic-bezier(.2,.75,.25,1) infinite;
+        animation: qcAnimationDemo .82s cubic-bezier(.2,.75,.25,1) both;
       }
       .preset:hover .captionobject { animation-duration:1.8s!important;animation-iteration-count:infinite!important; }
       .animation-card[data-motion="left"] { --ax:-36px; --ay:0px; --ar:0deg; --as:.94; }
@@ -108,11 +115,47 @@ om: 1px solid var(--line);
       .animation-card[data-motion="flip"] { --ax:0px; --ay:0px; --ar:8deg; --as:.4; }
       .animation-card[data-motion="blur"] { --ax:0px; --ay:8px; --ar:0deg; --as:.97; }
       .animation-card[data-motion="soft"] { --ax:0px; --ay:10px; --ar:0deg; --as:1; }
+      .animation-card[data-animation-id^="wipe"]:hover .animation-demo,
+      .animation-card[data-animation-id^="wipe"].previewing .animation-demo,
+      .animation-card[data-animation-id="typewriter"]:hover .animation-demo,
+      .animation-card[data-animation-id="typewriter"].previewing .animation-demo,
+      .animation-card[data-animation-id="line-reveal"]:hover .animation-demo,
+      .animation-card[data-animation-id="line-reveal"].previewing .animation-demo { animation:qcWipeDemo .82s cubic-bezier(.2,.75,.25,1) both; }
+      .animation-card[data-animation-id="focus"] .animation-demo { filter:blur(3px); }
+      .animation-card[data-animation-id="focus"]:hover .animation-demo,
+      .animation-card[data-animation-id="focus"].previewing .animation-demo { animation:qcFocusDemo .82s ease-out both; }
+      .animation-card[data-animation-id="tracking"] .animation-demo { letter-spacing:.22em; }
+      .animation-card[data-animation-id="tracking"]:hover .animation-demo,
+      .animation-card[data-animation-id="tracking"].previewing .animation-demo { animation:qcTrackingDemo .82s ease-out both; }
+      .animation-card[data-motion="rotate"]:hover .animation-demo,
+      .animation-card[data-motion="rotate"].previewing .animation-demo,
+      .animation-card[data-motion="flip"]:hover .animation-demo,
+      .animation-card[data-motion="flip"].previewing .animation-demo { animation:qcRotateDemo .82s cubic-bezier(.2,.75,.25,1) both; }
+      .animation-card[data-animation-id*="particle"] .animation-demo,
+      .animation-card[data-animation-id*="flare"] .animation-demo,
+      .animation-card[data-animation-id*="halo"] .animation-demo,
+      .animation-card[data-animation-id*="sparkle"] .animation-demo,
+      .animation-card[data-animation-id*="star"] .animation-demo { text-shadow:0 0 5px #8ad6dc,0 0 12px rgba(91,192,211,.75); }
+      .animation-card[data-animation-id*="particle"]:hover .animation-demo,
+      .animation-card[data-animation-id*="particle"].previewing .animation-demo,
+      .animation-card[data-animation-id*="flare"]:hover .animation-demo,
+      .animation-card[data-animation-id*="flare"].previewing .animation-demo,
+      .animation-card[data-animation-id*="halo"]:hover .animation-demo,
+      .animation-card[data-animation-id*="halo"].previewing .animation-demo,
+      .animation-card[data-animation-id*="sparkle"]:hover .animation-demo,
+      .animation-card[data-animation-id*="sparkle"].previewing .animation-demo,
+      .animation-card[data-animation-id*="star"]:hover .animation-demo,
+      .animation-card[data-animation-id*="star"].previewing .animation-demo { animation:qcGlowDemo .9s ease-in-out both; }
       @keyframes qcAnimationDemo {
         0% { opacity:0; transform:translate(var(--ax,0),var(--ay,0)) rotate(var(--ar,0)) scale(var(--as,.9)); filter:blur(5px); }
         72% { opacity:1; transform:translate(0,0) rotate(0) scale(1.035); filter:blur(0); }
         100% { opacity:1; transform:translate(0,0) rotate(0) scale(1); filter:blur(0); }
       }
+      @keyframes qcWipeDemo { from { opacity:1;clip-path:inset(0 100% 0 0); } to { opacity:1;clip-path:inset(0 0 0 0); } }
+      @keyframes qcFocusDemo { from { opacity:.2;filter:blur(7px); } to { opacity:1;filter:blur(0); } }
+      @keyframes qcTrackingDemo { from { letter-spacing:.28em;opacity:.55; } to { letter-spacing:0;opacity:1; } }
+      @keyframes qcRotateDemo { from { opacity:0;transform:rotate(-22deg) scale(.8); } to { opacity:1;transform:rotate(0) scale(1); } }
+      @keyframes qcGlowDemo { 0% { opacity:.25;filter:brightness(.7) drop-shadow(0 0 0 transparent); } 65% { opacity:1;filter:brightness(1.4) drop-shadow(0 0 10px rgba(111,226,240,.9)); } 100% { opacity:1;filter:brightness(1) drop-shadow(0 0 3px rgba(111,226,240,.45)); } }
       .textstyle-content.block-fit-background {
         display: inline-block;
         width: fit-content;

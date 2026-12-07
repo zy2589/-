@@ -389,7 +389,10 @@ try {
         'window.showAppDialog',
         '.app-message-dialog::backdrop',
         'function updateExportProgressIndicator(label, visible = true)',
-        'state.exportProjectId = state.projectId || ""',
+        'state.exportPreparing = true',
+        'const projectId = state.exportPreparingProjectId || state.projectId || ""',
+        'state.exportProjectId = projectId;',
+        'config.requireAudioTrack = config.includeAudio !== false &&',
         'updateExportProgressIndicator(`导出 ${Math.round((status.progress || 0) * 100)}%`)',
         'function resetEditorState() {',
         'unloadEditorMedia();'

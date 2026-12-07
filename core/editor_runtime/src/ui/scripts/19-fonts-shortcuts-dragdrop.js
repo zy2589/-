@@ -841,6 +841,10 @@ function registerFontFace(font) {
         modal.classList.remove("on");
       }, true);
       $("cancelExport").onclick = async () => {
+        if (state.exportPreparing) {
+          toast("导出任务正在准备，准备完成后才能取消");
+          return;
+        }
         if (state.exportJobId) {
           try {
             await nativeCall("cancelExport", state.exportJobId);
@@ -848,6 +852,8 @@ function registerFontFace(font) {
           state.exportJobId = "";
           state.exportBackend = "";
           state.exportProjectId = "";
+          state.exportPreparing = false;
+          state.exportPreparingProjectId = "";
           $("backgroundExport").hidden = true;
           $("exportModal").classList.remove("background-mode");
           $("exportStatus").textContent = "已取消导出";

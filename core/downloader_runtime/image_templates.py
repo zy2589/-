@@ -145,7 +145,7 @@ def _draw_mixed_centered(draw, runs, y, face, canvas_width=1080):
 
 def render_template_2(phone, title=None, preview_size=None, settings=None, show_promo=True):
     settings=settings or {}
-    source=Image.open(template_2_asset()).convert("RGBA")
+    source=Image.open(template_2_asset(), formats=["PNG"]).convert("RGBA")
     canvas=Image.new("RGBA",(1080,1920),(0,0,0,0))
     # Fit title to a maximum safe area first, then size its frame to the actual
     # rendered text bounds. The promotion gets its own independently measured frame.

@@ -291,6 +291,7 @@ function rulerTickPlan(zoom) {
         });
       }
       function renderTimeline() {
+        window.syncTitleCardImageLinks?.();
         if (typeof syncCaptionCorrectionReviews === 'function') syncCaptionCorrectionReviews();
         const viewport = $("timelineScroll");
         const left = Math.max(0, (viewport.scrollLeft - viewport.clientWidth) / state.zoom);
@@ -510,7 +511,26 @@ function rulerTickPlan(zoom) {
           if (typeof requestDetailedWaveform === "function") requestDetailedWaveform();
         });
       }
+      let lastPreviewVideoFrame = null;
+      let lastPreviewVideoTime = NaN;
       function schedulePreviewRender(force = false) {
+        // The transport clock can tick faster than the decoder (for example,
+        // 60 Hz UI with 24/30 fps footage). Do not rebuild the overlay scene
+        // for a video frame that has not changed; it only burns main-thread
+        // time while the preview is showing the same decoded image.
+        if (state.playing && !gapPlayback && typeof getActiveVideo === "function") {
+          const video = getActiveVideo();
+          const mediaTime = Number(video?.currentTime);
+          if (video && Number.isFinite(mediaTime)) {
+            if (!force && video === lastPreviewVideoFrame && Math.abs(mediaTime - lastPreviewVideoTime) < 0.0001)
+              return;
+            lastPreviewVideoFrame = video;
+            lastPreviewVideoTime = mediaTime;
+          }
+        } else {
+          lastPreviewVideoFrame = null;
+          lastPreviewVideoTime = NaN;
+        }
         if (previewRenderFrame) return;
         previewRenderFrame = requestAnimationFrame(() => {
           previewRenderFrame = 0;

@@ -336,6 +336,10 @@ function renderIssues() {
       function allCaptionPresets() {
         return [...customPresets, ...presets];
       }
+      let hiddenBuiltinPresetKeys = new Set();
+      function builtinCaptionPresetKey(preset) {
+        return JSON.stringify([String(preset?.category || "").trim(), String(preset?.name || "").trim()]);
+      }
       function presetPreviewColor(style, index) {
         const value = String(style?.color || "#ffffff").trim();
         if (/^(?:black|#0{3}|#0{6}|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(value))
@@ -408,7 +412,7 @@ function renderIssues() {
             : `<span class="word">Amazing</span><span class="word active">Story</span>`;
         const customActions = isCustom
           ? `<span class="preset-actions"><button type="button" class="preset-edit-btn" data-edit-preset="${i}" title="修改自定义模板">修改</button><button type="button" class="preset-del-btn" data-del-preset="${i}" title="删除自定义模板">删除</button></span>`
-          : "";
+          : `<span class="preset-actions"><button type="button" class="preset-del-btn" data-hide-builtin-preset="${escapeHtml(builtinCaptionPresetKey(p))}" title="从本机预设列表删除">删除</button></span>`;
         return `<button class="preset" data-preset="${i}" title="${escapeHtml(p.name)}">
           ${customActions}
           <span class="captionobject anim-enter" data-animation="${escapeHtml(p.style.animation || "fade")}" data-highlight-style="${wordBlock ? "block" : "text"}" style="--active:${p.style.highlight || "#ffd21f"};--active-text:${p.style.activeTextColor || "#ffffff"};--word-box-radius:${Math.min(16, p.style.wordBoxRadius ?? p.style.highlightBlockRadius ?? 6)}px;font-family:'${p.style.fontFamily || "Helvetica"}',sans-serif;font-style:${p.style.fontItalic ? "italic" : "normal"};font-weight:${p.style.fontWeight || 700};color:${presetPreviewColor(p.style, i)};-webkit-text-stroke:${Math.min(3, Math.max(0, Number(p.style.stroke || 0)) * 2)}px ${presetPreviewStroke(p.style, i)};paint-order:stroke fill;${shadowCss}${glowCss}background:${bg};padding:3px 6px;border-radius:${Math.min(16, p.style.radius || 0)}px">
@@ -419,7 +423,9 @@ function renderIssues() {
       }
       function renderPresets() {
         const customHtml = customPresets.map((p, i) => renderPresetCard(p, i, true)).join("");
-        const indexedPresets = presets.map((p, i) => ({ preset: p, index: i }));
+        const indexedPresets = presets
+          .map((p, i) => ({ preset: p, index: i }))
+          .filter(({ preset }) => !hiddenBuiltinPresetKeys.has(builtinCaptionPresetKey(preset)));
         const opusPresets = indexedPresets.filter(({ preset }) => preset.category === "Opus 灵感");
         const descriptPresets = indexedPresets.filter(({ preset }) => preset.category === "Descript 灵感");
         const opusHtml = opusPresets.map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false)).join("");
@@ -446,6 +452,11 @@ function renderIssues() {
         } catch (error) {
           console.warn(error);
         }
+        try {
+          hiddenBuiltinPresetKeys = new Set((await nativeCall("hiddenCaptionPresets")) || []);
+        } catch (error) {
+          console.warn("无法读取已删除的内置预设记录：", error);
+        }
         renderPresets();
       }
       function selectedAnimationObject() {
@@ -458,19 +469,27 @@ function renderIssues() {
           type = state.selected.type === "image" ? "image" : "text",
           list = type === "text" ? textAnimations : imageAnimations,
           selectedId = object?.[`${animationMode}Animation`] || "";
+        const clipSpan = object
+          ? Math.max(0.04, Number(object.end || 0) - Number(object.start || 0))
+          : 2;
+        const maxDuration = Math.max(0.04, Math.min(2, clipSpan / 2));
+        const minDuration = Math.min(0.15, maxDuration);
         $("animationHint").textContent = object
           ? `${type === "text" ? "文字" : "图片"}·${animationMode === "enter" ? "入场" : "出场"}动画；移入卡片预览，点击套用。`
           : "请先在时间线或预览窗口选中一段文字或图片。";
         $("animationDuration").disabled = !object;
         const duration = object
-          ? Number(object[`${animationMode}Duration`] || 0.45)
+          ? Math.min(maxDuration, Math.max(minDuration, Number(object[`${animationMode}Duration`] || 0.45)))
           : 0.45;
+        $("animationDuration").min = String(Math.round(minDuration * 100));
+        $("animationDuration").max = String(Math.round(maxDuration * 100));
+        $("animationDuration").step = "1";
         $("animationDuration").value = Math.round(duration * 100);
         $("animationDurationOut").textContent = `${duration.toFixed(2)}秒`;
         $("animationGrid").innerHTML = list
           .map(
             (entry) =>
-              `<button class="animation-card ${entry.id === selectedId ? "active" : ""}" data-animation-id="${escapeHtml(entry.id)}" data-motion="${escapeHtml(entry.motion)}" title="${escapeHtml(entry.name)}"><span class="animation-demo">${type === "text" ? "Amazing Story" : "图片"}</span><span class="small ellipsis">${escapeHtml(entry.name)}</span></button>`,
+              `<button class="animation-card ${entry.id === selectedId ? "active" : ""}" data-animation-id="${escapeHtml(entry.id)}" data-motion="${escapeHtml(entry.motion)}" data-target="${type}" title="${escapeHtml(entry.name)}"><span class="animation-demo ${type === "image" ? "animation-demo-image" : ""}">${type === "text" ? "Amazing Story" : ""}</span><span class="small ellipsis">${escapeHtml(entry.name)}</span></button>`,
           )
           .join("");
         document.querySelectorAll("[data-animation-mode]").forEach((button) =>
@@ -539,6 +558,119 @@ function renderIssues() {
         )
           ? "block"
           : "none";
+        if ($("titleCardEffectHint")) {
+          const selectedImage = state.selected.type === "image"
+            ? state.images.find((item) => item.id === state.selected.id)
+            : null;
+          const selectedTitle = state.selected.type === "text"
+            ? currentObject()
+            : selectedImage?.titleCardId
+              ? state.titles.find((item) => item.id === selectedImage.titleCardId) || null
+              : null;
+          $("titleCardEffectHint").textContent = selectedTitle
+            ? "已选中标题：悬停可看动效，点击会切换当前标题；全屏开关只影响这个标题。"
+            : state.selected.type === "caption"
+              ? "当前选中字幕。点卡片会在播放头新建标题，不会改字幕；悬停可预览动效。"
+              : "悬停预览，点击即可在当前播放头新建标题并播放效果。";
+          document.querySelectorAll("[data-title-layout-preset]").forEach((button) =>
+            button.classList.toggle(
+              "active",
+              !!selectedTitle && selectedTitle.titleLayoutPreset === button.dataset.titleLayoutPreset,
+            ),
+          );
+          if ($("titleCardText")) {
+            $("titleCardText").disabled = !selectedTitle;
+            if (document.activeElement !== $("titleCardText"))
+              $("titleCardText").value = selectedTitle?.text || "";
+          }
+          if ($("titleCardEyebrow")) {
+            $("titleCardEyebrow").disabled = !selectedTitle;
+            if (document.activeElement !== $("titleCardEyebrow"))
+              $("titleCardEyebrow").value = selectedTitle?.titleEyebrow || "";
+          }
+          const titleStyle = selectedTitle?.style || {};
+          if ($("titleCardSelectionColor")) {
+            $("titleCardSelectionColor").disabled = !selectedTitle;
+            if (selectedTitle && document.activeElement !== $("titleCardSelectionColor"))
+              $("titleCardSelectionColor").value = titleKeywordHighlightColor(selectedTitle, titleStyle);
+          }
+          if ($("titleCardApplySelectionColor")) $("titleCardApplySelectionColor").disabled = !selectedTitle;
+          if ($("titleCardClearWordColors")) $("titleCardClearWordColors").disabled = !selectedTitle;
+          const titleFont = $("titleCardFont");
+          if (titleFont) {
+            titleFont.disabled = !selectedTitle;
+            if (selectedTitle && document.activeElement !== titleFont) {
+              const sourceFont = $("fontFamilySelect");
+              if (sourceFont?.options?.length)
+                titleFont.replaceChildren(...[...sourceFont.children].map((option) => option.cloneNode(true)));
+              const family = titleStyle.fontFamily || "Georgia";
+              if (![...titleFont.options].some((option) => option.value === family || option.dataset.family === family)) {
+                const option = document.createElement("option");
+                option.value = family;
+                option.textContent = family;
+                option.dataset.family = family;
+                titleFont.prepend(option);
+              }
+              titleFont.value = family;
+            }
+          }
+          for (const [id, value] of [
+            ["titleCardTextColor", titleStyle.color || "#ffffff"],
+            ["titleCardAccentColor", selectedTitle?.titleAccentColor || "#d8bd81"],
+            ["titleCardBackgroundColor", selectedTitle?.titleFullscreen
+              ? selectedTitle.titleFullscreenBackgroundColor || "#0b121b"
+              : titleStyle.background || "#10171d"],
+          ]) {
+            const control = $(id);
+            if (!control) continue;
+            control.disabled = !selectedTitle;
+            if (selectedTitle && document.activeElement !== control) control.value = value;
+          }
+          if ($("titleFullscreenToggle")) {
+            $("titleFullscreenToggle").disabled = !selectedTitle;
+            $("titleFullscreenToggle").checked = !!selectedTitle?.titleFullscreen;
+          }
+          const plateEnabled = $("titleCardPlateEnabled");
+          if (plateEnabled) {
+            plateEnabled.disabled = !selectedTitle;
+            plateEnabled.checked = selectedTitle
+              ? selectedTitle.titleFullscreen
+                ? selectedTitle.titleFullscreenBackgroundEnabled !== false
+                : !!titleStyle.backgroundEnabled
+              : false;
+          }
+          const plateOpacity = $("titleCardPlateOpacity");
+          if (plateOpacity) {
+            plateOpacity.disabled = !selectedTitle;
+            const opacity = selectedTitle?.titleFullscreen
+              ? selectedTitle.titleFullscreenBackgroundOpacity ?? 0.96
+              : titleStyle.backgroundOpacity ?? 0.9;
+            plateOpacity.value = Math.round(Number(opacity) * 100);
+            if ($("titleCardPlateOpacityOut"))
+              $("titleCardPlateOpacityOut").textContent = `${plateOpacity.value}%`;
+          }
+          const attachedImages = selectedTitle
+            ? state.images.filter((item) => item.titleCardId === selectedTitle.id)
+            : [];
+          const activeCardImage = selectedImage?.titleCardId === selectedTitle?.id
+            ? selectedImage
+            : attachedImages.at(-1) || null;
+          const addImageButton = $("titleCardAddImage");
+          if (addImageButton) addImageButton.disabled = !selectedTitle;
+          document.querySelectorAll("[data-title-image-mode]").forEach((button) => {
+            button.disabled = !activeCardImage;
+            button.classList.toggle("active", button.dataset.titleImageMode === activeCardImage?.titleCardImageMode);
+          });
+          const removeImageButton = $("titleCardRemoveImage");
+          if (removeImageButton) removeImageButton.disabled = !activeCardImage;
+          if ($("titleCardImageStatus")) {
+            $("titleCardImageStatus").textContent = !selectedTitle
+              ? "先选中标题卡，再添加配图。"
+              : activeCardImage
+                ? `已添加 ${attachedImages.length} 张 · 当前：${activeCardImage.name || "配图"}（${activeCardImage.titleCardImageMode || "自由拖动"}）`
+                : "可添加多张配图；选中图片后可在预览框自由拖动。";
+          }
+        }
         if (["text", "caption"].includes(state.selected.type)) {
           $("objectText").value =
             state.selected.type === "text"

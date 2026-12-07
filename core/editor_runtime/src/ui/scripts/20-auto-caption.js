@@ -85,33 +85,51 @@
         return true;
       }
       function reconcileCaptionAdditions(generated, existing, previousBaseline = [], previousEditBaseline = [], deletedSources = []) {
-        const current = captionWordPlacements(existing), seen = [], resolvedIssueIds = new Set();
+        const isManualEdit=word=>!!(word.userKept||word.matchType==='edited'||word.issueType==='edited-timing');
+        const current = captionWordPlacements(existing).map(word=>isManualEdit(word)&&
+          (!Number.isFinite(word.sourceStart)||!Number.isFinite(word.sourceEnd))
+          ? {...word,...captionWordSourceFields(word.start,word.end,word)} : word);
+        const seen = [], resolvedIssueIds = new Set();
         const baseline = existing.length ? previousBaseline.map(w=>({...w})) : [];
         const editBaseline=existing.length ? previousEditBaseline.map(w=>({...w})) : [];
         const decisions=[];
-        const captions = generated.flatMap(c => {
+        const manualEditsByCaption=new Map();
+        for(const edited of current.filter(isManualEdit)){
+          let bestIndex=-1,bestOverlap=0;
+          generated.forEach((caption,index)=>{
+            const sameOwner=edited.ownerClipId===caption.ownerClipId || /^[av]-/.test(edited.ownerClipId||'')&&/^[av]-/.test(caption.ownerClipId||'');
+            if(!sameOwner || edited.sourceMediaId!==caption.sourceMediaId)return;
+            const sourceMapped=[edited.sourceStart,edited.sourceEnd,caption.sourceStart,caption.sourceEnd].every(Number.isFinite);
+            const overlap=sourceMapped
+              ? Math.min(edited.sourceEnd,caption.sourceEnd)-Math.max(edited.sourceStart,caption.sourceStart)
+              : Math.min(edited.end,caption.end)-Math.max(edited.start,caption.start);
+            if(overlap>bestOverlap){bestOverlap=overlap;bestIndex=index;}
+          });
+          if(bestIndex>=0){const assigned=manualEditsByCaption.get(bestIndex)||[];assigned.push(edited);manualEditsByCaption.set(bestIndex,assigned);}
+        }
+        const captions = generated.flatMap((c,captionIndex) => {
           const words = (c.words || []).filter(w => {
             if(deletedSources.some(old=>old.sourceMediaId===c.sourceMediaId && (!old.ownerClipId || old.ownerClipId===c.ownerClipId || old.mainSource && /^[av]-/.test(c.ownerClipId || '')) && Number(w.sourceStart)<old.sourceEnd && Number(w.sourceEnd)>old.sourceStart))return false;
             const candidate={...w,ownerClipId:c.ownerClipId||'',sourceMediaId:c.sourceMediaId||''};
+            // A manual replacement owns its whole source interval. If new ASR
+            // splits that interval into several words, suppress every overlap
+            // and restore the single edited caption below. This preserves
+            // edits such as changing "innerPast" to "Past" across re-alignment.
+            const manualOverlap=current.some(old=>isManualEdit(old)&&
+              (old.ownerClipId===c.ownerClipId || /^[av]-/.test(old.ownerClipId||'') && /^[av]-/.test(c.ownerClipId||''))&&
+              old.sourceMediaId===c.sourceMediaId&&sameCaptionWordPlacement(old,candidate));
+            if(manualOverlap){if(w.issueId)decisions.push({start:w.start,end:w.end,issueId:w.issueId});return false;}
             const priorWord=editBaseline.find(old=>sameCaptionWordPlacement(old,candidate));
-            const edited=current.find(old=>sameCaptionWordPlacement(old,candidate)&&(old.userKept||old.matchType==='edited'||old.issueType==='edited-timing'));
-            const liveWord=current.find(old=>sameCaptionWordPlacement(old,candidate));
+            const liveWord=current.some((old,index)=>sameCaptionWordPlacement(old,candidate)&&
+              !isManualEdit(old));
             if(!priorWord)editBaseline.push(candidate);
             if(priorWord&&!liveWord){decisions.push({start:w.start,end:w.end,issueId:w.issueId});return false;}
-            if(edited){
-              decisions.push({start:w.start,end:w.end,issueId:w.issueId});
-              const rate=(c.sourceEnd-c.sourceStart)/(c.end-c.start);
-              const start=Number.isFinite(edited.sourceStart)&&Number.isFinite(rate)&&rate>0?c.start+(edited.sourceStart-c.sourceStart)/rate:w.start;
-              const end=Number.isFinite(edited.sourceEnd)&&Number.isFinite(rate)&&rate>0?c.start+(edited.sourceEnd-c.sourceStart)/rate:w.end;
-              Object.assign(w,{...edited,start,end,issueType:'',issueId:'',action:'',userKept:true});
-              return true;
-            }
             if (w.issueType !== 'addition') return true;
             const placed = {...w,ownerClipId:c.ownerClipId || '',sourceMediaId:c.sourceMediaId || ''};
             if (seen.some(old=>sameCaptionWordPlacement(old,placed) && !captionTextDiffers(old.display,w.display))) return false;
             seen.push(placed);
             const prior = baseline.find(old=>sameCaptionWordPlacement(old,placed) && !captionTextDiffers(old.display,w.display));
-            const live = current.find(old=>sameCaptionWordPlacement(old,placed) &&
+            const live = current.find(old=>sameCaptionWordPlacement(old,placed) && !isManualEdit(old) &&
               (!captionTextDiffers(old.display,w.display) || old.matchType==='edited' || old.issueType==='edited-timing' ||
                 (old.userKept && !captionTextDiffers(old.originalDisplay || old.display,w.display))));
             if (!prior) baseline.push(placed);
@@ -123,14 +141,16 @@
             }
             return true;
           });
-          for(const edited of current.filter(old=>(old.userKept||old.matchType==='edited'||old.issueType==='edited-timing')&&
-            (old.ownerClipId===c.ownerClipId || /^[av]-/.test(old.ownerClipId||'') && /^[av]-/.test(c.ownerClipId||''))&&old.sourceMediaId===c.sourceMediaId)){
-            if(!Number.isFinite(edited.sourceStart)||!Number.isFinite(edited.sourceEnd)||edited.sourceStart<c.sourceStart-.001||edited.sourceEnd>c.sourceEnd+.001)continue;
+          for(const edited of manualEditsByCaption.get(captionIndex)||[]){
             if(words.some(w=>w.userKept&&Math.abs(w.sourceStart-edited.sourceStart)<.001&&Math.abs(w.sourceEnd-edited.sourceEnd)<.001&&w.display===edited.display))continue;
             const rate=(c.sourceEnd-c.sourceStart)/(c.end-c.start);
-            const overlaps=(c.words||[]).filter(w=>w.sourceStart<edited.sourceEnd&&w.sourceEnd>edited.sourceStart);
+            if(!(rate>0))continue;
+            const sourceStart=Number.isFinite(edited.sourceStart)?edited.sourceStart:c.sourceStart+(edited.start-c.start)*rate;
+            const sourceEnd=Number.isFinite(edited.sourceEnd)?edited.sourceEnd:c.sourceStart+(edited.end-c.start)*rate;
+            if(!(sourceEnd>sourceStart))continue;
+            const overlaps=(c.words||[]).filter(w=>w.sourceStart<sourceEnd&&w.sourceEnd>sourceStart);
             for(const w of overlaps)decisions.push({issueId:w.issueId});
-            words.push({...edited,start:c.start+(edited.sourceStart-c.sourceStart)/rate,end:c.start+(edited.sourceEnd-c.sourceStart)/rate,issueType:'',issueId:'',action:'',userKept:true});
+            words.push({...edited,start:c.start+(sourceStart-c.sourceStart)/rate,end:c.start+(sourceEnd-c.sourceStart)/rate,sourceStart,sourceEnd,issueType:'',issueId:'',action:'',userKept:true});
           }
           if (!words.length) return [];
           words.sort((a,b)=>a.start-b.start||a.end-b.end);
@@ -155,18 +175,21 @@
             ($("manuscriptLanguage")?.value || "") !== context.manuscriptLanguage)
           throw new Error("工程、源素材或时间线已经变化，旧转录结果已安全丢弃");
       }
+      function captionWordSourceFields(a,b,caption) {
+        const start=Number(a),end=Number(b);
+        if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return {};
+        const owner=[...(state.audioAssets || []),...(state.videoLayers || [])].find(item=>item.id===caption.ownerClipId);
+        if(owner){
+          const rate=(Number(owner.sourceEnd)-Number(owner.sourceStart))/(Number(owner.end)-Number(owner.start));
+          if(Number.isFinite(rate)&&rate>0&&start>=Number(owner.start)-1e-7&&end<=Number(owner.end)+1e-7)
+            return {sourceStart:Number(owner.sourceStart)+(start-Number(owner.start))*rate,sourceEnd:Number(owner.sourceStart)+(end-Number(owner.start))*rate};
+        }
+        const sourceStart=timelineToSource(start),sourceEnd=timelineToSource(end);
+        return Number.isFinite(sourceStart)&&Number.isFinite(sourceEnd)&&sourceEnd>sourceStart?{sourceStart,sourceEnd}:{};
+      }
       function locallyRetimeEditedCaptionWords(existing, tokens, caption) {
-        const sourceFields = (a,b) => {
-          const owner=[...(state.audioAssets || []),...(state.videoLayers || [])].find(item=>item.id===caption.ownerClipId);
-          if (owner) {
-            const rate=(Number(owner.sourceEnd)-Number(owner.sourceStart))/(Number(owner.end)-Number(owner.start));
-            if (Number.isFinite(rate) && rate>0 && a>=owner.start-1e-7 && b<=owner.end+1e-7)
-              return {sourceStart:Number(owner.sourceStart)+(a-owner.start)*rate,sourceEnd:Number(owner.sourceStart)+(b-owner.start)*rate};
-            return {};
-          }
-          const sourceStart=timelineToSource(a),sourceEnd=timelineToSource(b);
-          return Number.isFinite(sourceStart)&&sourceEnd>sourceStart?{sourceStart,sourceEnd}:{};
-        };
+        const sourceFields = (a,b) => captionWordSourceFields(a,b,caption);
+        const keepWithSource = word => ({...word,...sourceFields(word.start,word.end)});
         const old = Array.isArray(existing) ? existing : [];
         if (!tokens.length) return [];
         const start = Number(caption.start || 0), end = Math.max(start + .04, Number(caption.end || start));
@@ -180,7 +203,7 @@
         while (suffix < old.length-prefix && suffix < tokens.length-prefix &&
           String(old[old.length-1-suffix].display||"").trim() === String(tokens[tokens.length-1-suffix]||"").trim()) suffix++;
         const result=[];
-        for (let i=0;i<prefix;i++) result.push({ ...old[i], display:tokens[i] });
+        for (let i=0;i<prefix;i++) result.push({ ...keepWithSource(old[i]), display:tokens[i] });
         const midTokens=tokens.slice(prefix, tokens.length-suffix);
         const leftBoundary = prefix ? Number(old[prefix-1].end) : start;
         const rightBoundary = suffix ? Number(old[old.length-suffix].start) : end;
@@ -191,7 +214,7 @@
         }
         for (let i=old.length-suffix;i<old.length;i++) {
           const tokenIndex=tokens.length-(old.length-i);
-          result.push({ ...old[i], display:tokens[tokenIndex] });
+          result.push({ ...keepWithSource(old[i]), display:tokens[tokenIndex] });
         }
         return result;
       }
@@ -369,6 +392,7 @@
             captionLines: state.captionLines,
             script: correctScript,
             scriptLanguage: $("manuscriptLanguage")?.value || "",
+            speechLanguage: $("ccSpeechLanguage")?.value || "auto",
             proofread,
             forceRecognition,
             sourceClips:manuscriptSourceClips(),
@@ -574,8 +598,8 @@
           recordCaptionTextChange(caption, caption.text || '', target.value);
           caption.text = target.value;
           if (tokens.length === existing.length) {
-            caption.words = existing.map((word, index) => ({ ...word, display: tokens[index],
-              ...(word.display!==tokens[index]?{originalDisplay:word.originalDisplay || word.display,userKept:true,matchType:'edited',issueType:'',issueId:'',action:''}:{}) }));
+            caption.words = existing.map((word, index) => ({ ...word,...captionWordSourceFields(word.start,word.end,caption),display: tokens[index],
+              ...(word.display!==tokens[index]?{originalDisplay:word.originalDisplay || word.display,userKept:true,matchType:'edited',issueType:'',issueId:'',action:'',ccReferenceReview:false}:{}) }));
           } else {
             caption.words = locallyRetimeEditedCaptionWords(existing, tokens, caption);
             // Unchanged prefix/suffix keep their original timing. Only the edited span is interpolated.

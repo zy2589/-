@@ -21,6 +21,26 @@ PHONE_LABEL_PATTERN = re.compile(
 )
 
 
+def _unprefixed_new_zealand_phone(text):
+    """Add the missing plus to a bare New Zealand international number."""
+    value = unicodedata.normalize('NFKC', str(text or '')).translate(str.maketrans({
+        '（': '(', '）': ')', '—': '-', '–': '-', '−': '-', '―': '-',
+        '\u00a0': ' ', '\u200b': ' ', '\u2060': ' ',
+    }))
+    value = ''.join(str(unicodedata.digit(char)) if char.isdigit() else char for char in value)
+    if value.lstrip().startswith('+') or not re.fullmatch(r'\s*64(?:[\s().-]*\d){7,12}\s*', value):
+        return ''
+    digits = re.sub(r'\D', '', value)
+    candidate = '+' + digits
+    try:
+        number = phonenumbers.parse(candidate, None)
+        if number.country_code == 64 and phonenumbers.is_possible_number(number):
+            return candidate
+    except phonenumbers.NumberParseException:
+        pass
+    return ''
+
+
 def extract_phone_input(text, region='US'):
     """Extract a plausible phone number from pasted labels or descriptive text."""
     value = unicodedata.normalize('NFKC', str(text or '')).translate(str.maketrans({
@@ -28,6 +48,10 @@ def extract_phone_input(text, region='US'):
         '\u00a0': ' ', '\u200b': ' ', '\u2060': ' ',
     }))
     value = ''.join(str(unicodedata.digit(char)) if char.isdigit() else char for char in value)
+
+    unprefixed_new_zealand_phone = _unprefixed_new_zealand_phone(value)
+    if unprefixed_new_zealand_phone:
+        return unprefixed_new_zealand_phone
 
     # A labeled phone wins over incidental numbers in the surrounding copy,
     # for example a promo multiplier such as "1.25x" before "电话：+64…".

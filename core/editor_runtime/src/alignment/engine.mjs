@@ -996,18 +996,49 @@ function anchorCandidate(expected, spoken, expectedIndex, spokenIndex, length) {
   return { exact, near };
 }
 
+const LOCAL_ALIGNMENT_WINDOW_SECONDS = 6;
+const LOCAL_ALIGNMENT_WINDOW_WORDS = 24;
+
+function localSpokenWindowEnd(spoken, start) {
+  const origin=Number(spoken[start]?.start);
+  let end=start;
+  while(end<spoken.length&&end-start<LOCAL_ALIGNMENT_WINDOW_WORDS){
+    const candidate=Number(spoken[end]?.start);
+    if(end>start&&Number.isFinite(origin)&&Number.isFinite(candidate)&&candidate-origin>LOCAL_ALIGNMENT_WINDOW_SECONDS)break;
+    end+=1;
+  }
+  return Math.max(start+1,end);
+}
+
+function boundedAlignmentRemainder(expected,spoken,expectedCursor,spokenCursor){
+  const operations=[];
+  while(expectedCursor<expected.length&&spokenCursor<spoken.length){
+    const expectedEnd=Math.min(expected.length,expectedCursor+LOCAL_ALIGNMENT_WINDOW_WORDS);
+    const spokenEnd=localSpokenWindowEnd(spoken,spokenCursor);
+    operations.push(...localAlignment(expected.slice(expectedCursor,expectedEnd),spoken.slice(spokenCursor,spokenEnd)));
+    expectedCursor=expectedEnd;spokenCursor=spokenEnd;
+  }
+  if(expectedCursor<expected.length)operations.push(...localAlignment(expected.slice(expectedCursor),[]));
+  if(spokenCursor<spoken.length)operations.push(...localAlignment([],spoken.slice(spokenCursor)));
+  return operations;
+}
+
 function findResyncAnchor(expected, spoken, expectedCursor, spokenCursor) {
   const remainingExpected = expected.length - expectedCursor;
   const remainingSpoken = spoken.length - spokenCursor;
   if (remainingExpected < 2 || remainingSpoken < 2) return null;
-  const horizons = [12, 32, 80, 180, 420];
+  const originTime=Number(spoken[spokenCursor]?.start);
+  const horizons = [8, 16, LOCAL_ALIGNMENT_WINDOW_WORDS];
   for (const horizon of horizons) {
-    const expectedLimit = Math.min(remainingExpected - 1, horizon);
-    const spokenLimit = Math.min(remainingSpoken - 1, horizon);
+    const expectedLimit = Math.min(remainingExpected - 1, horizon, LOCAL_ALIGNMENT_WINDOW_WORDS);
+    const spokenLimit = Math.min(remainingSpoken - 1, horizon, LOCAL_ALIGNMENT_WINDOW_WORDS);
     let best = null;
     for (let expectedDelta = 0; expectedDelta <= expectedLimit; expectedDelta += 1) {
       for (let spokenDelta = 0; spokenDelta <= spokenLimit; spokenDelta += 1) {
         if (expectedDelta === 0 && spokenDelta === 0) continue;
+        const candidateTime=Number(spoken[spokenCursor+spokenDelta]?.start);
+        if(Number.isFinite(originTime)&&Number.isFinite(candidateTime)&&
+          candidateTime-originTime>LOCAL_ALIGNMENT_WINDOW_SECONDS)continue;
         const maximum = Math.min(
           6,
           remainingExpected - expectedDelta,
@@ -1058,14 +1089,16 @@ function findResyncAnchor(expected, spoken, expectedCursor, spokenCursor) {
   // the wrong repeated verse.
   const expectedPositions = new Map();
   const spokenPositions = new Map();
-  for (let index = expectedCursor; index < expected.length; index += 1) {
+  const expectedEnd=Math.min(expected.length,expectedCursor+LOCAL_ALIGNMENT_WINDOW_WORDS);
+  const spokenEnd=localSpokenWindowEnd(spoken,spokenCursor);
+  for (let index = expectedCursor; index < expectedEnd; index += 1) {
     const norm = expected[index].norm;
     if (norm.length < 7 && !/^\d+$/.test(norm)) continue;
     const values = expectedPositions.get(norm) || [];
     values.push(index);
     expectedPositions.set(norm, values);
   }
-  for (let index = spokenCursor; index < spoken.length; index += 1) {
+  for (let index = spokenCursor; index < spokenEnd; index += 1) {
     const norm = spoken[index].norm;
     if (norm.length < 7 && !/^\d+$/.test(norm)) continue;
     const values = spokenPositions.get(norm) || [];
@@ -1149,9 +1182,7 @@ function anchoredAlignment(expected, spoken) {
     expectedCursor = anchor.expectedIndex + anchor.length;
     spokenCursor = anchor.spokenIndex + anchor.length;
   }
-  operations.push(
-    ...localAlignment(expected.slice(expectedCursor), spoken.slice(spokenCursor)),
-  );
+  operations.push(...boundedAlignmentRemainder(expected,spoken,expectedCursor,spokenCursor));
   return operations;
 }
 
@@ -1346,6 +1377,10 @@ function recoverManuscriptFirstASR(operations, recoverMissing = true) {
     if (!before || !after) continue;
     const left = Number(before.spoken.end || before.spoken.start || 0);
     const right = Number(after.spoken.start || after.spoken.end || left + 0.12);
+    // Do not invent a green manuscript word across a long silence or a distant
+    // transcript match. Recovery is allowed only between nearby audio anchors.
+    if(!Number.isFinite(left)||!Number.isFinite(right)||right<left-0.08||
+      right-left>LOCAL_ALIGNMENT_WINDOW_SECONDS)continue;
     const span = Math.max(0.08 * run.length, right - left);
     const base = right > left ? left : Math.max(0, (left + right) / 2 - span / 2);
     for (let offset = 0; offset < run.length; offset += 1) {
@@ -1441,6 +1476,7 @@ function rematchPrefixFalseStarts(operations = []) {
     if (extras.length < (isMajorStartWord ? 1 : 2)) continue;
     const prefixNorms = prefix.map((item) => item.expected.norm);
     const extraNorms = extras.map((item) => item.spoken.norm);
+    const prefixTime=Number(prefix[0]?.spoken?.start);
     let extraAt = -1;
     let matchSpan = 0;
     // The entire matched prefix must move together, including long restarts.
@@ -1452,6 +1488,9 @@ function rematchPrefixFalseStarts(operations = []) {
         offset <= Math.min(24, extraNorms.length - count);
         offset += 1
       ) {
+        const candidateTime=Number(extras[offset]?.spoken?.start);
+        if(Number.isFinite(prefixTime)&&Number.isFinite(candidateTime)&&
+          candidateTime-prefixTime>LOCAL_ALIGNMENT_WINDOW_SECONDS)break;
         if (
           subPrefix.every(
             (norm, pos) =>

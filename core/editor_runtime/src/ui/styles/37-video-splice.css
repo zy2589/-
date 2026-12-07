@@ -26,6 +26,63 @@
 .splice-advanced-region[open] > summary { margin-bottom: 10px; }
 .splice-frame-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; margin-top: 5px; }
 .splice-freeze-controls .field { margin: 8px 0; }
+.title-card-text-field { margin:8px 0; }
+.title-card-text-field .input { margin-top:5px; }
+.title-card-text-field textarea { display:block;width:100%;min-height:48px;resize:vertical;line-height:1.35; }
+.title-word-color-panel,.title-card-image-panel { margin:8px 0 10px;padding:9px 10px;border:1px solid #42464b;border-radius:7px;background:linear-gradient(145deg,rgba(35,40,45,.82),rgba(24,27,30,.94)); }
+.title-word-color-panel label { display:flex;align-items:center;justify-content:space-between;gap:8px; }
+.title-word-color-panel .colorinput { flex:0 0 42px;width:42px;height:28px;min-height:28px;padding:2px; }
+.title-word-color-actions { display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:7px 0 5px; }
+.title-word-color-actions .btn,.title-card-image-panel .btn { min-height:30px;height:auto;padding:5px 7px;font-size:10px; }
+.title-word-color-panel > small,.title-card-image-panel small { display:block;color:#aeb2b7;font-size:9px;line-height:1.4; }
+.title-card-image-panel h3 { margin:0 0 7px;color:#e8dfcc;font-size:11px; }
+.title-card-add-image { width:100%;margin:0 0 7px;border-color:#6f6147;color:#e8d3a1; }
+.title-card-image-modes { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px; }
+.title-card-image-modes .active { border-color:#c9ad76;background:#29271f;color:#f1dfb7; }
+.title-card-image-footer { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px; }
+.title-card-image-footer small { flex:1; }
+.title-card-image-footer #titleCardRemoveImage { flex:0 0 auto; }
+.title-card-style-controls { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 4px; }
+.title-card-style-controls label { display:flex;flex-direction:column;gap:4px;min-width:0; }
+.title-card-style-controls .select { width:100%;min-width:0;height:30px; }
+.title-card-style-controls .colorinput { display:block;width:100%;height:30px;min-height:30px;margin:0;padding:3px;background:#18191b;border:1px solid #404247;border-radius:6px; }
+.title-card-style-hint { margin:4px 0 10px;line-height:1.4; }
+.title-card-background-panel { margin:8px 0 10px;padding:9px 10px;border:1px solid #45423a;border-radius:7px;background:linear-gradient(115deg,rgba(216,189,129,.08),rgba(25,29,33,.72)); }
+.title-card-background-panel h3 { margin:0 0 7px;color:#e8dfcc;font-size:11px; }
+.title-card-background-panel .switch { display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px;color:#d9d6cf;font-size:10px; }
+.title-card-background-panel .fieldhead { display:flex;align-items:center;justify-content:space-between;margin:3px 0; }
+.title-card-background-panel input[type="range"] { width:100%;margin:0; }
+.title-card-section-label { grid-column:1/-1;margin:6px 0 0;padding:8px 2px 2px;border-top:1px solid #3d3b35;color:#d8bd81;font-size:10px;font-weight:700;letter-spacing:.04em; }
+.title-fullscreen-toggle { display:flex;align-items:flex-start;gap:9px;margin:9px 0 12px;padding:9px 10px;border:1px solid #49433a;border-radius:7px;background:linear-gradient(110deg,rgba(214,185,128,.12),rgba(22,28,34,.55)); }
+.title-fullscreen-toggle input { margin:2px 0 0;accent-color:#c8a96d; }
+.title-fullscreen-toggle span { display:flex;flex-direction:column;gap:3px; }
+.title-fullscreen-toggle b { color:#eee7d7;font-size:11px; }
+.title-fullscreen-toggle small { color:var(--muted,#a8aab0);font-size:9px;line-height:1.35; }
+.title-card-effect-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 10px; }
+.title-card-effect { display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;min-height:0;height:auto;padding:7px;text-align:left;line-height:normal;white-space:normal;background:linear-gradient(160deg,#23272b,#191b1e);border-color:#45494e; }
+/* The legacy .btn rule in the body prefix fixes every button to 30px. Give these
+   image cards a taller, higher-specificity rule so grid rows include the SVG. */
+#inspect-animation .title-card-effect { height:auto;min-height:122px;align-self:start;overflow:visible; }
+.title-card-effect:hover,.title-card-effect:focus-visible { border-color:#c9ad76;background:#292921;box-shadow:0 0 0 1px rgba(201,173,118,.18); }
+.title-card-effect.active { border-color:#d2b87e;background:#29271f;box-shadow:0 0 0 1px rgba(210,184,126,.22); }
+.title-card-effect b { overflow:hidden;color:#f0eee8;font-size:11px;text-overflow:ellipsis;white-space:nowrap; }
+.title-card-effect small { color:#c2b99f;font-size:9px;line-height:1.35; }
+.title-card-effect-preview { display:block;flex:0 0 74px;width:100%;min-height:74px;height:74px;overflow:hidden;border:1px solid #4d5358;border-radius:5px;background:#101820; }
+#inspect-animation .title-card-effect-preview { flex-shrink:0;height:74px;min-height:74px; }
+.title-card-effect .demo-motion { transform-box:fill-box;transform-origin:center; }
+.title-card-effect .demo-rule { stroke-dasharray:180;stroke-dashoffset:0; }
+.title-card-effect.previewing .demo-slide-left { animation:titleDemoSlideLeft .72s cubic-bezier(.2,.75,.2,1) both; }
+.title-card-effect.previewing .demo-rise { animation:titleDemoRise .72s cubic-bezier(.2,.75,.2,1) both; }
+.title-card-effect.previewing .demo-slide-right { animation:titleDemoSlideRight .72s cubic-bezier(.2,.75,.2,1) both; }
+.title-card-effect.previewing .demo-fade { animation:titleDemoFade .8s ease-out both; }
+.title-card-effect.previewing .demo-zoom { animation:titleDemoZoom .8s cubic-bezier(.2,.75,.2,1) both; }
+.title-card-effect.previewing .demo-rule { animation:titleDemoRule .82s ease-out both; }
+@keyframes titleDemoSlideLeft { from { opacity:0;transform:translateX(-24px); } to { opacity:1;transform:translateX(0); } }
+@keyframes titleDemoRise { from { opacity:0;transform:translateY(18px); } to { opacity:1;transform:translateY(0); } }
+@keyframes titleDemoSlideRight { from { opacity:0;transform:translateX(22px); } to { opacity:1;transform:translateX(0); } }
+@keyframes titleDemoFade { from { opacity:0; } to { opacity:1; } }
+@keyframes titleDemoZoom { from { opacity:0;transform:scale(.84); } to { opacity:1;transform:scale(1); } }
+@keyframes titleDemoRule { from { stroke-dashoffset:180;opacity:.15; } to { stroke-dashoffset:0;opacity:1; } }
 #spliceGuideLayer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10000; overflow: visible; pointer-events: none; display: none; }
 #spliceGuideLayer.active { display: block; }
 #spliceGuideLayer .splice-guide-line { fill: none; stroke: rgba(240, 245, 246, .94); stroke-width: 4; vector-effect: non-scaling-stroke; stroke-dasharray: 12 7; }

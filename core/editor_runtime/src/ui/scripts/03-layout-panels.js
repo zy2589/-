@@ -18,6 +18,41 @@ function updateFrameSize(force = false) {
         if (force) renderPreviewObjects(true);
         else updatePreviewTransformOnly();
       }
+      function syncProjectRatioControls() {
+        const ratio = Number(state.width || 1080) > Number(state.height || 1920) ? "16:9" : "9:16";
+        state.ratio = ratio;
+        const isPortrait = ratio === "9:16";
+        const dimensions = isPortrait
+          ? [[1080, 1920], [1440, 2560], [2160, 3840]]
+          : [[1920, 1080], [2560, 1440], [3840, 2160]];
+        const currentResolution = `${state.width}x${state.height}`;
+        const resolution = $("resolution");
+        if (resolution) {
+          resolution.replaceChildren(...dimensions.map(([width, height]) => new Option(`${width}×${height}`, `${width}x${height}`)));
+          if (![...resolution.options].some((option) => option.value === currentResolution))
+            resolution.add(new Option(`${state.width}×${state.height}`, currentResolution));
+          resolution.value = currentResolution;
+        }
+        const quickMenu = $("previewQuickMenu");
+        if (quickMenu) {
+          quickMenu.querySelectorAll('option[value^="resolution:"]').forEach((option) => option.remove());
+          const fullscreenOption = quickMenu.querySelector('option[value="fullscreen"]');
+          for (const [width, height] of dimensions) {
+            const option = new Option(`${width}×${height}`, `resolution:${width}x${height}`);
+            quickMenu.insertBefore(option, fullscreenOption || null);
+          }
+          quickMenu.value = `ratio:${ratio}`;
+        }
+        const toggle = $("projectRatioToggle");
+        if (toggle) {
+          const nextRatio = isPortrait ? "16:9" : "9:16";
+          toggle.textContent = `切换到 ${nextRatio} ${isPortrait ? "横屏" : "竖屏"}`;
+          toggle.title = `将当前工程画布切换为 ${nextRatio} ${isPortrait ? "横屏" : "竖屏"}`;
+          toggle.setAttribute("aria-label", toggle.title);
+          toggle.dataset.currentRatio = ratio;
+        }
+      }
+      window.syncProjectRatioControls = syncProjectRatioControls;
       function setRatio(ratio) {
         state.ratio = ratio;
         if (ratio === "9:16") {
@@ -31,12 +66,16 @@ function updateFrameSize(force = false) {
           $("resolution").innerHTML =
             '<option value="1920x1080">1920×1080</option><option value="2560x1440">2560×1440</option><option value="3840x2160">3840×2160</option>';
         }
-        const quickMenu = $("previewQuickMenu");
-        if (quickMenu) quickMenu.value = `ratio:${ratio}`;
+        syncProjectRatioControls();
         if (!state.initializing) {
           updateFrameSize(false);
           renderAll();
+          queueAutosave();
         }
+      }
+      if ($("projectRatioToggle")) {
+        $("projectRatioToggle").onclick = () =>
+          setRatio(state.ratio === "9:16" ? "16:9" : "9:16");
       }
       function previewIsFullscreen() {
         const stage = $("stage");
@@ -99,7 +138,7 @@ function updateFrameSize(force = false) {
             if (dimensions.length === 2 && dimensions.every(Number.isFinite)) {
               [state.width, state.height] = dimensions;
               state.ratio = state.width > state.height ? "16:9" : "9:16";
-              if ($("resolution")) $("resolution").value = resolution;
+              syncProjectRatioControls();
               updateFrameSize(true);
               queueAutosave();
             }

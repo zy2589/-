@@ -698,7 +698,7 @@ function captionTextLayout() {
         return clamp(Math.max(longest + padding, total / 2 + padding), 160, state.width * 1.5);
       }
       function applyTextStyle(el, s, px = 1) {
-        const content = el.querySelector(".textstyle-content") || el,
+        const content = el.querySelector(".title-copy") || el.querySelector(".textstyle-content") || el,
           backgroundMode = s.backgroundMode || "block",
           backgroundColor = s.backgroundEnabled
             ? hexAlpha(s.background || "#000", s.backgroundOpacity ?? 0.7)

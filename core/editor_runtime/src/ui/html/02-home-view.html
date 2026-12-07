@@ -56,6 +56,7 @@
         <div class="homecleanupchoices">
           <label class="homecleanupchoice"><input type="checkbox" id="homeCleanupCaches"><span><b>可再生缓存</b><small id="homeCleanupCachesDetail"></small></span></label>
           <label class="homecleanupchoice"><input type="checkbox" id="homeCleanupPackages"><span><b>旧版本包与打包暂存</b><small id="homeCleanupPackagesDetail"></small></span></label>
+          <label class="homecleanupchoice"><input type="checkbox" id="homeCleanupBackups"><span><b>旧备份</b><small id="homeCleanupBackupsDetail"></small></span></label>
           <label class="homecleanupchoice destructive"><input type="checkbox" id="homeCleanupProjects"><span><b>工程项目</b><small id="homeCleanupProjectsDetail">永久删除工程文件、媒体副本和自动保存历史，无法恢复。</small></span></label>
         </div>
         <div class="dialogactions">
@@ -99,6 +100,10 @@
       <div class="dialog newdialog">
         <h2 id="confirmTitle">请确认</h2>
         <p id="confirmMessage"></p>
+        <label class="confirm-option" id="confirmOptionRow" hidden>
+          <input type="checkbox" id="confirmOptionCheckbox" />
+          <span id="confirmOptionLabel"></span>
+        </label>
         <div class="dialogactions">
           <button class="btn" id="confirmCancel">取消</button>
           <button class="btn danger" id="confirmAccept">确认</button>

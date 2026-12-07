@@ -145,13 +145,23 @@ class DarkPopupMenu:
             self.rows.append((index, row))
             label = item[1]
             marker = ''
-            if kind == 'radio':
-                marker = '●  ' if str(item[2].get()) == str(item[3]) else '○  '
-            elif kind == 'cascade':
+            if kind == 'cascade':
                 marker = '›'
-            text = tk.Label(row, text=f'{marker}{label}', anchor='w',
-                            bg=self.colors['bg'], fg=self.colors['fg'],
-                            font=UI_FONT, padx=1, pady=0, cursor='hand2')
+            if kind == 'radio':
+                text = tk.Radiobutton(
+                    row, text=label, variable=item[2], value=item[3],
+                    command=lambda i=index: self.root_widget.after_idle(lambda: self._activate(i)),
+                    indicatoron=True, takefocus=False, anchor='w',
+                    bg=self.colors['bg'], fg=self.colors['fg'],
+                    activebackground=self.colors['hover'], activeforeground=self.colors['fg'],
+                    selectcolor=self.colors['bg'], borderwidth=0,
+                    highlightthickness=0, font=UI_FONT, padx=1, pady=0,
+                    cursor='hand2',
+                )
+            else:
+                text = tk.Label(row, text=f'{marker}{label}', anchor='w',
+                                bg=self.colors['bg'], fg=self.colors['fg'],
+                                font=UI_FONT, padx=1, pady=0, cursor='hand2')
             text.pack(side='left', fill='x', expand=True)
             if kind == 'cascade':
                 text.configure(text=label)
@@ -163,7 +173,8 @@ class DarkPopupMenu:
             row.bind('<Enter>', lambda _e, i=index: self._hover(i), add='+')
             text.bind('<Enter>', lambda _e, i=index: self._hover(i), add='+')
             row.bind('<Button-1>', lambda _e, i=index: self._activate(i), add='+')
-            text.bind('<Button-1>', lambda _e, i=index: self._activate(i), add='+')
+            if kind != 'radio':
+                text.bind('<Button-1>', lambda _e, i=index: self._activate(i), add='+')
             row.bind('<Leave>', lambda _e: root._schedule_close(), add='+')
             popup.bind('<Enter>', lambda _e: root._cancel_close(), add='+')
             popup.bind('<Leave>', lambda _e: root._schedule_close(), add='+')
@@ -187,12 +198,7 @@ class DarkPopupMenu:
     def _hover(self, index):
         root = self._root_menu
         root._cancel_close()
-        if self._open_job is not None and self.popup and self.popup.winfo_exists():
-            try:
-                self.popup.after_cancel(self._open_job)
-            except tk.TclError:
-                pass
-            self._open_job = None
+        self._cancel_open()
         self._close_descendants()
         item = self.items[index] if 0 <= index < len(self.items) else None
         if item and item[0] == 'separator':
@@ -206,12 +212,15 @@ class DarkPopupMenu:
             self._open_job = self.popup.after(90, lambda: self._open_cascade(index, item[2]))
 
     def _open_cascade(self, index, menu):
-        self._open_job = None
+        self._cancel_open()
         if self.popup is None or not self.popup.winfo_exists():
+            return
+        if menu.popup is not None and menu.popup.winfo_exists():
             return
         row = next((row for row_index, row in self.rows if row_index == index), None)
         if row is None:
             return
+        self._close_descendants()
         menu._root_menu = self._root_menu
         menu.colors = self.colors
         self.popup.update_idletasks()
@@ -231,7 +240,9 @@ class DarkPopupMenu:
         if not item:
             return
         if item[0] == 'cascade':
-            self._open_cascade(index, item[2])
+            self._cancel_open()
+            if item[2].popup is None or not item[2].popup.winfo_exists():
+                self._open_cascade(index, item[2])
         elif item[0] == 'radio':
             _, _, variable, value, command = item
             variable.set(value)
@@ -248,6 +259,7 @@ class DarkPopupMenu:
             for item in menu.items:
                 if item[0] == 'cascade':
                     close_tree(item[2])
+            menu._cancel_open()
             if menu is not self and menu.popup is not None:
                 if menu.popup.winfo_exists():
                     menu.popup.destroy()
@@ -272,6 +284,15 @@ class DarkPopupMenu:
                 pass
             root._close_job = None
 
+    def _cancel_open(self):
+        if self._open_job is not None:
+            if self.popup is not None and self.popup.winfo_exists():
+                try:
+                    self.popup.after_cancel(self._open_job)
+                except tk.TclError:
+                    pass
+            self._open_job = None
+
     def _close_if_pointer_outside(self):
         root = self._root_menu
         root._close_job = None
@@ -286,20 +307,27 @@ class DarkPopupMenu:
     def _close(self):
         root = self._root_menu
         root._cancel_close()
-        if root._open_job is not None and root.popup and root.popup.winfo_exists():
-            try:
-                root.popup.after_cancel(root._open_job)
-            except tk.TclError:
-                pass
-            root._open_job = None
+        def cancel_pending(menu):
+            menu._cancel_open()
+            for item in menu.items:
+                if item[0] == 'cascade':
+                    cancel_pending(item[2])
+        cancel_pending(root)
         for popup, _menu in reversed(root._windows):
             try:
                 if popup.winfo_exists():
+                    popup.withdraw()
                     popup.destroy()
             except tk.TclError:
                 pass
         root._windows.clear()
-        root.popup = None
+        def clear_popups(menu):
+            menu.popup = None
+            menu.rows = []
+            for item in menu.items:
+                if item[0] == 'cascade':
+                    clear_popups(item[2])
+        clear_popups(root)
 
 
 def style_menu(menu, colors):

@@ -35,6 +35,7 @@ import {
   analyzeWaveformRange,
   analyzeNoiseProfile,
   cachedMediaPreview,
+  removeCachedMediaPreview,
   cancelExport,
   createMediaPreviewAsync,
   createProjectCover,
@@ -45,6 +46,8 @@ import {
   installLocalFont,
   localFonts,
   customCaptionPresets,
+  hiddenCaptionPresets,
+  saveHiddenCaptionPresets,
   probeMediaAsync,
   hasDeepFilterEngine,
   hasDemucsEngine,
@@ -273,6 +276,37 @@ function registerAsset(filePath) {
 function mediaAnalysisKey(filePath, kind) {
   const stat = fs.statSync(filePath);
   return `${path.resolve(filePath)}:${stat.size}:${stat.mtimeMs}:${kind}`;
+}
+
+function invalidateProjectMediaAnalysis(projectId) {
+  const project = loadProject(projectId);
+  const paths = new Map();
+  const visit = (value) => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    for (const key of ["path", "sourcePath", "originalPath", "playbackAudioPath"]) {
+      const filePath = value[key];
+      if (typeof filePath !== "string" || !filePath) continue;
+      const kind = mediaKindForPath(filePath);
+      if (kind === "video" || kind === "audio") paths.set(path.resolve(filePath), kind);
+    }
+    for (const child of Object.values(value))
+      if (child && typeof child === "object") visit(child);
+  };
+  visit(project.data || {});
+  for (const [filePath, kind] of paths) {
+    const normalized = process.platform === "win32" ? filePath.toLowerCase() : filePath;
+    for (const key of mediaAnalysisKeys.keys()) {
+      const cachedPath = key.slice(0, key.lastIndexOf(":"));
+      const comparable = process.platform === "win32" ? cachedPath.toLowerCase() : cachedPath;
+      if (comparable === normalized || comparable.startsWith(`${normalized}:`))
+        mediaAnalysisKeys.delete(key);
+    }
+    removeCachedMediaPreview(filePath, kind);
+  }
 }
 
 function startMediaAnalysis(filePath, kind, initial = {}) {
@@ -570,6 +604,8 @@ window.ClipAssistantPresetSafety = {sanitizePresetStyle: ${sanitizePresetStyle.t
       if (["startExport", "exportStatus", "cancelExport"].includes(String(prop)) && window.chrome?.webview && window.ClipAssistantMlt) {
         return async (...args) => {
           if (prop === "startExport") {
+            const requestedSpeed = Number(args[0]?.exportSpeed ?? 1);
+            if (args[0]?.requireAudioTrack || requestedSpeed !== 1) return rpc(prop, args);
             const compiled = window.ClipAssistantMlt.compile(args[0] || {});
             if (!compiled.supported) {
               if (compiled.fatal) return { ok: false, error: { message: compiled.reason } };
@@ -1584,7 +1620,12 @@ nativeMethods = {
     return deleteProject(id, {updatedAt: options.updatedAt, permanent: options.permanent === true});
   }),
   releaseProjectAssets: safe((id) => releaseProjectAssets(id)),
-  resetProject: safe((id) => resetProject(id)),
+  resetProject: safe((input) => {
+    const request = input && typeof input === "object" ? input : { projectId: input };
+    invalidateProjectMediaAnalysis(request.projectId);
+    releaseProjectAssets(request.projectId);
+    return resetProject(request.projectId, request);
+  }),
   clearProjectCache: safe((id) => clearProjectCache(id)),
   loadProject: safe((id) => loadProjectForUi(id)),
   listProjectHistory: safe((id) => listProjectHistory(id)),
@@ -1990,6 +2031,8 @@ nativeMethods = {
     ),
   ),
   customCaptionPresets: safe(() => customCaptionPresets()),
+  hiddenCaptionPresets: safe(() => hiddenCaptionPresets()),
+  saveHiddenCaptionPresets: safe((input) => saveHiddenCaptionPresets(input)),
   saveCaptionPreset: safe((input) => saveCaptionPreset(input || {})),
   deleteCaptionPreset: safe((input = {}) => deleteCaptionPreset(input.id)),
   createCaptionRasterDir: safe(() => {

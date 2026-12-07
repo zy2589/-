@@ -230,6 +230,23 @@ function scaleTimelineClipGeometry(ratio) {
           if (centered) objectDrag.obj.x = 0;
           $("centerGuide").classList.toggle("on", centered);
         }
+        if (state.selected.type === "image" && objectDrag.obj.titleCardId &&
+            ["left", "right"].includes(objectDrag.obj.titleCardImageMode)) {
+          const owner = state.titles.find((title) => title.id === objectDrag.obj.titleCardId);
+          if (owner) {
+            objectDrag.obj.titleCardOffsetX = Number(objectDrag.obj.x || 0) - Number(owner.x || 0);
+            objectDrag.obj.titleCardOffsetY = Number(objectDrag.obj.y || 0) - Number(owner.y || 0);
+          }
+        } else if (state.selected.type === "text") {
+          for (const image of state.images || []) {
+            if (image.titleCardId !== objectDrag.obj.id || !["left", "right"].includes(image.titleCardImageMode)) continue;
+            image.x = Number(objectDrag.obj.x || 0) + Number(image.titleCardOffsetX || 0);
+            image.y = Number(objectDrag.obj.y || 0) + Number(image.titleCardOffsetY || 0);
+            const linkedElement = $("visualLayer")?.querySelector(`[data-type="image"][data-id="${image.id}"]`);
+            if (linkedElement)
+              linkedElement.style.transform = `translate(calc(-50% + ${image.x * (fw / state.width)}px),calc(-50% + ${image.y * (fh / state.height)}px)) rotate(${Number(image.rotation || 0)}deg) scale(${Number(image.scale || 1)})`;
+          }
+        }
         if (state.selected.type === "compound") {
           window.syncCompoundPreviewWrappers?.();
           updateSelectionBox();
@@ -483,7 +500,7 @@ function scaleTimelineClipGeometry(ratio) {
         const clip = e.target.closest(".clip");
         if (clip) {
           timelineGapSelection = null;
-          if (clip.dataset.type === 'review' && editTool !== 'blade' && !e.target.closest('[data-trim]') &&
+          if (clip.dataset.type === 'review' && editTool !== 'blade' &&
               !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
             showReviewDetails(clip.dataset.id);
             e.preventDefault();
@@ -2275,9 +2292,18 @@ function scaleTimelineClipGeometry(ratio) {
       document.querySelectorAll("[data-animation-mode]").forEach((button) => {
         button.onclick = () => {
           animationMode = button.dataset.animationMode;
+          animationDurationHistoryKey = "";
           renderAnimationPanel();
         };
       });
+      let animationDurationHistoryKey = "";
+      const beginAnimationDurationEdit = () => {
+        const object = selectedAnimationObject();
+        if (!object) return;
+        const key = `${state.selected.type}:${object.id}:${animationMode}`;
+        if (key !== animationDurationHistoryKey) snapshot();
+        animationDurationHistoryKey = key;
+      };
       $("animationGrid").onclick = (event) => {
         const card = event.target.closest("[data-animation-id]"),
           object = selectedAnimationObject();
@@ -2289,44 +2315,847 @@ function scaleTimelineClipGeometry(ratio) {
         snapshot();
         object[`${animationMode}Animation`] = card.dataset.animationId;
         object[`${animationMode}Duration`] ||= 0.45;
-        renderPreviewObjects(false);
+        renderPreviewObjects(true);
         renderAnimationPanel();
         queueAutosave();
-        toast(`已套用${animationMode === "enter" ? "入场" : "出场"}动画`);
+        const previewed = window.previewTitleAnimation?.(object, animationMode);
+        toast(previewed === false
+          ? `已套用${animationMode === "enter" ? "入场" : "出场"}动画；将播放头移到素材上可查看预览`
+          : `已套用并预览${animationMode === "enter" ? "入场" : "出场"}动画`);
       };
       $("animationGrid").onpointerover = (event) => {
         const card = event.target.closest("[data-animation-id]");
         if (!card || card.contains(event.relatedTarget)) return;
+        document.querySelectorAll(".animation-card.previewing").forEach((item) => item.classList.remove("previewing"));
         card.classList.remove("previewing");
         void card.offsetWidth;
         card.classList.add("previewing");
       };
+      $("animationGrid").onpointerout = (event) => {
+        const card = event.target.closest("[data-animation-id]");
+        if (!card || card.contains(event.relatedTarget)) return;
+        card.classList.remove("previewing");
+      };
+      $("animationDuration").onpointerdown = beginAnimationDurationEdit;
+      $("animationDuration").onkeydown = beginAnimationDurationEdit;
       $("animationDuration").oninput = (event) => {
         const object = selectedAnimationObject();
         if (!object) return;
+        beginAnimationDurationEdit();
         object[`${animationMode}Duration`] = Number(event.target.value) / 100;
         $("animationDurationOut").textContent = `${object[`${animationMode}Duration`].toFixed(2)}秒`;
         renderPreviewObjects(false);
       };
-      $("animationDuration").onchange = () => queueAutosave();
+      $("animationDuration").onchange = () => {
+        animationDurationHistoryKey = "";
+        queueAutosave();
+      };
       $("inspect-animation").querySelector("[data-animation-clear]").onclick = () => {
         const object = selectedAnimationObject();
         if (!object) return;
         snapshot();
         object[`${animationMode}Animation`] = "";
         renderAll();
+        renderAnimationPanel();
+        queueAutosave();
+        toast(`已清除${animationMode === "enter" ? "入场" : "出场"}动画`);
       };
+      function selectedTitleCardTitle() {
+        if (state.selected.type === "text") {
+          const title = currentObject();
+          return state.titles.includes(title) ? title : null;
+        }
+        if (state.selected.type === "image") {
+          const image = state.images.find((item) => item.id === state.selected.id);
+          return image?.titleCardId ? state.titles.find((item) => item.id === image.titleCardId) || null : null;
+        }
+        return null;
+      }
+      function selectedTitleCardImage(title = selectedTitleCardTitle()) {
+        if (!title) return null;
+        if (state.selected.type === "image") {
+          const selectedImage = state.images.find((item) => item.id === state.selected.id);
+          if (selectedImage?.titleCardId === title.id) return selectedImage;
+        }
+        return [...state.images].reverse().find((item) => item.titleCardId === title.id) || null;
+      }
+      function rebaseTitleWordStyles(previousText, nextText, ranges = []) {
+        previousText = String(previousText || "");
+        nextText = String(nextText || "");
+        if (previousText === nextText) return Array.isArray(ranges) ? ranges : [];
+        let prefix = 0;
+        while (prefix < previousText.length && prefix < nextText.length && previousText[prefix] === nextText[prefix]) prefix += 1;
+        let suffix = 0;
+        while (suffix < previousText.length - prefix && suffix < nextText.length - prefix &&
+          previousText[previousText.length - 1 - suffix] === nextText[nextText.length - 1 - suffix]) suffix += 1;
+        const oldTail = previousText.length - suffix, newTail = nextText.length - suffix, delta = newTail - oldTail;
+        const rebased = [];
+        for (const range of Array.isArray(ranges) ? ranges : []) {
+          const start = Math.max(0, Math.trunc(Number(range?.start) || 0));
+          const end = Math.min(previousText.length, Math.trunc(Number(range?.end) || 0));
+          if (end <= start) continue;
+          if (end <= prefix) rebased.push({ ...range, start, end });
+          else if (start >= oldTail) rebased.push({ ...range, start: start + delta, end: end + delta });
+          else {
+            if (start < prefix) rebased.push({ ...range, start, end: prefix });
+            if (end > oldTail) rebased.push({ ...range, start: newTail, end: end + delta });
+          }
+        }
+        return rebased.filter((range) => range.start >= 0 && range.end > range.start && range.end <= nextText.length);
+      }
+      function applyTitleCardImageMode(image, title, mode) {
+        if (!image || !title) return;
+        image.titleCardImageMode = mode;
+        image.trackId = title.trackId || image.trackId;
+        if (mode === "background") {
+          image.x = 0;
+          image.y = 0;
+          image.scale = 1;
+          image.rotation = 0;
+          image.titleCardOffsetX = 0;
+          image.titleCardOffsetY = 0;
+          return;
+        }
+        if (mode === "left" || mode === "right") {
+          const fontSize = Number(title.style?.fontSize || 64);
+          const targetHeight = Math.max(72, Math.min(fontSize * 1.45, Number(state.height || 1080) * 0.24));
+          const naturalWidth = Math.max(1, Number(image.sourceWidth || 480));
+          const naturalHeight = Math.max(1, Number(image.sourceHeight || 360));
+          const maxWidth = Math.max(72, Math.min(Number(title.width || state.width * 0.72) * 0.28, Number(state.width || 1920) * 0.3));
+          image.scale = Math.min(targetHeight / naturalHeight, maxWidth / naturalWidth);
+          const displayedWidth = naturalWidth * image.scale;
+          const gap = Math.max(18, fontSize * 0.38);
+          const side = mode === "left" ? -1 : 1;
+          image.x = Number(title.x || 0) + side * (Number(title.width || state.width * 0.72) / 2 + displayedWidth / 2 + gap);
+          image.y = Number(title.y || 0);
+          image.rotation = 0;
+          image.titleCardOffsetX = image.x - Number(title.x || 0);
+          image.titleCardOffsetY = image.y - Number(title.y || 0);
+        }
+      }
       $("objectText").oninput = (e) => {
         const o =
           state.selected.type === "caption"
             ? currentTimelineObject()
             : currentObject();
         if (o && "text" in o) {
+          const previousText = o.text;
+          if (state.titles.includes(o))
+            o.titleWordStyles = rebaseTitleWordStyles(previousText, e.target.value, o.titleWordStyles);
           o.text = e.target.value;
+          if ($("titleCardText") && document.activeElement !== $("titleCardText"))
+            $("titleCardText").value = e.target.value;
           renderPreviewObjects();
           renderTimeline();
         }
       };
+      if ($("titleCardText")) {
+        $("titleCardText").oninput = (event) => {
+          const item = selectedTitleCardTitle();
+          if (!item) return;
+          item.titleWordStyles = rebaseTitleWordStyles(item.text, event.target.value, item.titleWordStyles);
+          item.text = event.target.value;
+          if ($("objectText") && document.activeElement !== $("objectText"))
+            $("objectText").value = item.text;
+          renderPreviewObjects();
+          renderTimeline();
+        };
+        $("titleCardText").onchange = () => queueAutosave();
+      }
+      if ($("titleCardApplySelectionColor")) {
+        $("titleCardApplySelectionColor").onclick = () => {
+          const title = selectedTitleCardTitle(), input = $("titleCardText");
+          if (!title || !input) return;
+          const start = Number(input.selectionStart), end = Number(input.selectionEnd);
+          if (!(end > start)) { toast("先在标题文案中拖选要改色的文字"); return; }
+          const color = $("titleCardSelectionColor")?.value || "#ffd166";
+          snapshot();
+          const next = [];
+          for (const range of Array.isArray(title.titleWordStyles) ? title.titleWordStyles : []) {
+            const left = Number(range.start), right = Number(range.end);
+            if (right <= start || left >= end) next.push(range);
+            else {
+              if (left < start) next.push({ ...range, end: start });
+              if (right > end) next.push({ ...range, start: end });
+            }
+          }
+          next.push({ start, end, color });
+          title.titleWordStyles = next.sort((left, right) => left.start - right.start);
+          renderPreviewObjects();
+          renderTimeline();
+          queueAutosave();
+          input.focus();
+          input.setSelectionRange(start, end);
+        };
+      }
+      if ($("titleCardClearWordColors")) {
+        $("titleCardClearWordColors").onclick = () => {
+          const title = selectedTitleCardTitle();
+          if (!title || !(title.titleWordStyles || []).length) return;
+          snapshot();
+          title.titleWordStyles = [];
+          renderPreviewObjects();
+          renderTimeline();
+          queueAutosave();
+          toast("已清除局部文字颜色；关键词仍按背景板明暗自动高亮");
+        };
+      }
+      if ($("titleCardEyebrow")) {
+        $("titleCardEyebrow").oninput = (event) => {
+          const item = selectedTitleCardTitle();
+          if (!item) return;
+          item.titleEyebrow = event.target.value;
+          renderPreviewObjects();
+          renderTimeline();
+        };
+        $("titleCardEyebrow").onchange = () => queueAutosave();
+      }
+      let titleCardStyleHistoryId = "";
+      const applyTitleCardStyleControl = (control, update) => {
+        const item = selectedTitleCardTitle();
+        if (!item || !control) return;
+        if (titleCardStyleHistoryId !== item.id) {
+          snapshot();
+          titleCardStyleHistoryId = item.id;
+        }
+        item.style ||= { ...state.captionStyle };
+        update(item, control);
+        renderPreviewObjects();
+      };
+      const finishTitleCardStyleControl = () => {
+        titleCardStyleHistoryId = "";
+        renderAll();
+        queueAutosave();
+      };
+      const titleCardFontControl = $("titleCardFont");
+      if (titleCardFontControl) {
+        titleCardFontControl.onchange = (event) => {
+          applyTitleCardStyleControl(event.target, (item, control) => {
+            const option = control.selectedOptions[0];
+            item.style.fontFamily = option?.dataset.family || control.value;
+            item.style.fontFile = option?.dataset.path || "";
+          });
+          finishTitleCardStyleControl();
+        };
+      }
+      for (const [id, update] of [
+        ["titleCardTextColor", (item, control) => { item.style.color = control.value; }],
+        ["titleCardAccentColor", (item, control) => { item.titleAccentColor = control.value; }],
+        ["titleCardBackgroundColor", (item, control) => {
+          item.style.background = control.value;
+          item.style.backgroundColor = control.value;
+          item.style.backgroundEnabled = true;
+          item.style.backgroundFitText = true;
+          if (item.titleFullscreen) {
+            item.titleFullscreenBackgroundColor = control.value;
+            item.titleFullscreenBackgroundEnabled = true;
+          }
+        }],
+      ]) {
+        const control = $(id);
+        if (!control) continue;
+        control.onpointerdown = () => {
+          const item = selectedTitleCardTitle();
+          if (item && titleCardStyleHistoryId !== item.id) {
+            snapshot();
+            titleCardStyleHistoryId = item.id;
+          }
+        };
+        control.onkeydown = () => {
+          const item = selectedTitleCardTitle();
+          if (item && titleCardStyleHistoryId !== item.id) {
+            snapshot();
+            titleCardStyleHistoryId = item.id;
+          }
+        };
+        control.oninput = (event) => applyTitleCardStyleControl(event.target, update);
+        control.onchange = () => finishTitleCardStyleControl();
+      }
+      if ($("titleCardPlateEnabled")) {
+        $("titleCardPlateEnabled").onchange = (event) => {
+          applyTitleCardStyleControl(event.target, (item, control) => {
+            if (item.titleFullscreen)
+              item.titleFullscreenBackgroundEnabled = !!control.checked;
+            else
+              item.style.backgroundEnabled = !!control.checked;
+          });
+          finishTitleCardStyleControl();
+        };
+      }
+      if ($("titleCardPlateOpacity")) {
+        $("titleCardPlateOpacity").oninput = (event) => {
+          applyTitleCardStyleControl(event.target, (item, control) => {
+            const opacity = Number(control.value) / 100;
+            if (item.titleFullscreen)
+              item.titleFullscreenBackgroundOpacity = opacity;
+            else
+              item.style.backgroundOpacity = opacity;
+            if ($("titleCardPlateOpacityOut"))
+              $("titleCardPlateOpacityOut").textContent = `${control.value}%`;
+          });
+        };
+        $("titleCardPlateOpacity").onchange = () => finishTitleCardStyleControl();
+      }
+      if ($("titleFullscreenToggle")) {
+        $("titleFullscreenToggle").onchange = (event) => {
+          const item = selectedTitleCardTitle();
+          if (!item) {
+            event.target.checked = false;
+            toast("先点击一张卡片创建并选中标题");
+            return;
+          }
+          snapshot();
+          item.titleFullscreen = !!event.target.checked;
+          if (item.titleFullscreen && !item.titleFullscreenBackgroundColor) {
+            item.titleFullscreenBackgroundColor = item.style?.backgroundEnabled
+              ? item.style.background || "#0b121b"
+              : "#0b121b";
+            item.titleFullscreenBackgroundEnabled = true;
+            item.titleFullscreenBackgroundOpacity ??= 0.96;
+          }
+          renderAll();
+          queueAutosave();
+          window.previewTitleAnimation?.(item);
+          toast(item.titleFullscreen ? "当前标题已全屏铺满" : "当前标题已恢复手动位置");
+        };
+      }
+      if ($("titleCardAddImage")) {
+        $("titleCardAddImage").onclick = async () => {
+          const initialTitle = selectedTitleCardTitle();
+          if (!initialTitle) { toast("先选中一个标题卡，再添加配图"); return; }
+          const titleId = initialTitle.id;
+          try {
+            const media = await nativeCall("pickImage", { projectId: state.projectId });
+            if (!media) return;
+            const title = state.titles.find((item) => item.id === titleId);
+            if (!title) return;
+            snapshot();
+            const asset = addLibraryAsset(media, "image");
+            const image = {
+              id: uid(),
+              trackId: title.trackId || "video",
+              libraryId: asset.id,
+              path: asset.path,
+              url: asset.url,
+              name: asset.name || media.name || "标题配图",
+              start: Number(title.start || state.currentTime || 0),
+              end: Math.max(Number(title.end || 0), Number(title.start || state.currentTime || 0) + frameDuration()),
+              x: Number(title.x || 0),
+              y: Number(title.y || 0),
+              scale: 1,
+              opacity: 1,
+              rotation: 0,
+              blendMode: "normal",
+              titleCardId: title.id,
+              titleCardImageMode: "left",
+              enterAnimation: "",
+              exitAnimation: "",
+              enterDuration: 0.45,
+              exitDuration: 0.45,
+            };
+            state.images.push(image);
+            state.selected = { type: "image", id: image.id };
+            state.selectedItems = [{ type: "image", id: image.id }];
+            const imageProbe = new Image();
+            imageProbe.onload = () => {
+              image.sourceWidth = imageProbe.naturalWidth;
+              image.sourceHeight = imageProbe.naturalHeight;
+              applyTitleCardImageMode(image, title, "left");
+              renderAll();
+              queueAutosave();
+            };
+            imageProbe.onerror = () => toast("图片已加入标题卡，但预览无法读取该图片格式。");
+            imageProbe.src = image.url || image.path;
+            renderAll();
+            queueAutosave();
+            toast("配图已加到当前标题卡，可拖动图片或选择左侧、背景、右侧位置");
+          } catch (error) {
+            toast(`添加配图失败：${error.message}`);
+          }
+        };
+      }
+      document.querySelectorAll("[data-title-image-mode]").forEach((button) => {
+        button.onclick = () => {
+          const title = selectedTitleCardTitle(), image = selectedTitleCardImage(title);
+          if (!title || !image) { toast("先给当前标题卡添加配图"); return; }
+          snapshot();
+          applyTitleCardImageMode(image, title, button.dataset.titleImageMode);
+          window.syncTitleCardImageLinks?.();
+          renderAll();
+          queueAutosave();
+        };
+      });
+      if ($("titleCardRemoveImage")) {
+        $("titleCardRemoveImage").onclick = () => {
+          const title = selectedTitleCardTitle(), image = selectedTitleCardImage(title);
+          if (!title || !image) return;
+          snapshot();
+          state.images = state.images.filter((item) => item.id !== image.id);
+          state.selected = { type: "text", id: title.id };
+          state.selectedItems = [{ type: "text", id: title.id }];
+          renderAll();
+          queueAutosave();
+          toast("已从标题卡移除配图");
+        };
+      }
+      const replayTitleEffectCard = (card) => {
+        document.querySelectorAll(".title-card-effect.previewing").forEach((previewing) => {
+          previewing.classList.remove("previewing");
+          window.clearTimeout(previewing._titlePreviewTimer);
+        });
+        card.classList.remove("previewing");
+        void card.offsetWidth;
+        card.classList.add("previewing");
+        card._titlePreviewTimer = window.setTimeout(
+          () => card.classList.remove("previewing"),
+          1100,
+        );
+      };
+      document.querySelectorAll("[data-title-layout-preset]").forEach((button) => {
+        button.onpointerenter = () => replayTitleEffectCard(button);
+        button.onclick = () => {
+          replayTitleEffectCard(button);
+          let item = selectedTitleCardTitle();
+          const created = !item;
+          const preset = button.dataset.titleLayoutPreset || "";
+          const width = Math.max(1, Number(state.width || 1920));
+          const height = Math.max(1, Number(state.height || 1080));
+          const portrait = height > width;
+          snapshot();
+          if (created) item = addText({ recordHistory: false, render: false });
+          const style = item.style || (item.style = { ...state.captionStyle });
+          const common = {
+            fontFamily: "Georgia",
+            fontWeight: 700,
+            lineHeight: 1.2,
+            textCase: "none",
+            letterSpacing: 0,
+            wordSpacing: 0,
+            highlightEnabled: false,
+            stroke: 0,
+            shadow: 0,
+            shadowOpacity: 0,
+            shadowBlur: 0,
+            shadowDistance: 0,
+            backgroundMode: "block",
+            backgroundFitText: true,
+            backgroundX: 0,
+            backgroundY: 0,
+            backgroundWidth: 26,
+            backgroundHeight: 20,
+            radius: 10,
+          };
+          Object.assign(style, common);
+          item.titleFullscreen = false;
+          if (preset === "small-card") {
+            item.width = Math.round(width * 0.79);
+            item.x = Math.round(width * -0.041);
+            item.y = Math.round(height * 0.006);
+            style.fontSize = Math.round(Math.min(width * (portrait ? 0.044 : 0.027), height * 0.045));
+            style.color = "#f5f1e8";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#111923";
+            style.backgroundOpacity = 0.91;
+            style.backgroundWidth = 28;
+            style.backgroundHeight = 18;
+            style.radius = 3;
+            item.enterAnimation = "left";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.48;
+            item.exitDuration = 0.32;
+            item.titleDecoration = "upper-left-line";
+          } else if (preset === "lower-third") {
+            item.width = Math.round(width * 0.92);
+            item.x = 0;
+            item.y = Math.round(height * 0.213);
+            style.fontFamily = "Arial";
+            style.fontSize = Math.round(Math.min(width * 0.034, height * 0.064));
+            style.color = "#ffffff";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#18222c";
+            style.backgroundOpacity = 0.94;
+            style.backgroundWidth = 30;
+            style.backgroundHeight = 18;
+            style.radius = 5;
+            item.enterAnimation = "rise";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.52;
+            item.exitDuration = 0.38;
+            item.titleDecoration = "lower-third-line";
+          } else if (preset === "top-right") {
+            item.width = Math.round(width * 0.4);
+            item.x = Math.round(width * 0.24);
+            item.y = Math.round(height * -0.122);
+            style.fontFamily = "Arial";
+            style.fontSize = Math.round(Math.min(width * 0.027, height * 0.046));
+            style.color = "#f6f2e8";
+            style.textAlign = "right";
+            style.backgroundEnabled = true;
+            style.background = "#17232d";
+            style.backgroundOpacity = 0.94;
+            style.backgroundWidth = 22;
+            style.backgroundHeight = 14;
+            style.radius = 4;
+            item.enterAnimation = "right";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.46;
+            item.exitDuration = 0.34;
+            item.titleDecoration = "corner-bracket";
+          } else if (preset === "end-card") {
+            item.width = Math.round(width * 0.64);
+            item.x = 0;
+            item.y = 0;
+            style.fontSize = Math.round(Math.min(width * 0.046, height * 0.075));
+            style.color = "#23211e";
+            style.textAlign = "center";
+            style.backgroundEnabled = true;
+            style.background = "#f5f0e6";
+            style.backgroundOpacity = 0.97;
+            style.backgroundWidth = 34;
+            style.backgroundHeight = 28;
+            style.radius = 14;
+            item.enterAnimation = "fade";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.65;
+            item.exitDuration = 0.45;
+            item.titleDecoration = "double-rule";
+          } else if (preset === "full-frame") {
+            item.width = Math.round(width * 0.84);
+            item.x = 0;
+            item.y = 0;
+            style.fontSize = Math.round(Math.min(width * 0.062, height * 0.12));
+            style.color = "#ffffff";
+            style.textAlign = "center";
+            style.backgroundEnabled = false;
+            style.shadow = 3;
+            style.shadowColor = "#000000";
+            style.shadowOpacity = 0.78;
+            style.shadowBlur = 7;
+            style.shadowDistance = 2;
+            item.enterAnimation = "zoom";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.58;
+            item.exitDuration = 0.4;
+            item.titleDecoration = "frame-corners";
+            item.titleFullscreen = true;
+          } else if (preset === "quote-rail") {
+            item.width = Math.round(width * 0.62);
+            item.x = Math.round(width * -0.05);
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.046, height * 0.055));
+            style.color = "#f4f0e7";
+            style.textAlign = "left";
+            style.backgroundEnabled = false;
+            item.enterAnimation = "left";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.56;
+            item.exitDuration = 0.35;
+            item.titleDecoration = "quote-rail";
+          } else if (preset === "chapter-band") {
+            item.width = Math.round(width * 0.86);
+            item.x = 0;
+            item.y = Math.round(height * 0.03);
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.039, height * 0.056));
+            style.color = "#f4f0e7";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#0b1219";
+            style.backgroundOpacity = 0.88;
+            style.backgroundWidth = 28;
+            style.backgroundHeight = 22;
+            style.radius = 2;
+            item.enterAnimation = "rise";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.5;
+            item.exitDuration = 0.35;
+            item.titleDecoration = "chapter-band";
+          } else if (preset === "side-tag") {
+            item.width = Math.round(width * 0.44);
+            item.x = Math.round(width * 0.235);
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.031, height * 0.043));
+            style.color = "#f5f1e8";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#10171d";
+            style.backgroundOpacity = 0.9;
+            style.backgroundWidth = 22;
+            style.backgroundHeight = 14;
+            style.radius = 4;
+            item.enterAnimation = "right";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.44;
+            item.exitDuration = 0.32;
+            item.titleDecoration = "side-tag";
+          } else if (preset === "serif-center") {
+            item.width = Math.round(width * 0.72);
+            item.x = 0;
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.05, height * 0.075));
+            style.color = "#f2eee6";
+            style.textAlign = "center";
+            style.backgroundEnabled = false;
+            item.enterAnimation = "fade";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.72;
+            item.exitDuration = 0.4;
+            item.titleDecoration = "serif-center";
+          } else if (preset === "editorial-card") {
+            item.width = Math.round(width * 0.62);
+            item.x = 0;
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.042, height * 0.064));
+            style.color = "#24282a";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#e9e1d2";
+            style.backgroundOpacity = 0.97;
+            style.backgroundWidth = 24;
+            style.backgroundHeight = 20;
+            style.radius = 2;
+            item.enterAnimation = "zoom";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.6;
+            item.exitDuration = 0.36;
+            item.titleDecoration = "editorial-rule";
+          } else if (preset === "speaker-lower-third") {
+            item.width = Math.round(width * 0.66);
+            item.x = Math.round(width * -0.097);
+            item.y = Math.round(height * 0.17);
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.036, height * 0.052));
+            style.color = "#f5f1e8";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#10171d";
+            style.backgroundOpacity = 0.94;
+            style.backgroundWidth = 28;
+            style.backgroundHeight = 16;
+            style.radius = 3;
+            item.enterAnimation = "rise";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.48;
+            item.exitDuration = 0.33;
+            item.titleDecoration = "speaker-lower-third";
+          } else if (preset === "highlight-band") {
+            item.width = Math.round(width * 0.82);
+            item.x = Math.round(width * -0.023);
+            item.y = Math.round(height * 0.018);
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.044, height * 0.066));
+            style.color = "#f4f0e7";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#0c1217";
+            style.backgroundOpacity = 0.91;
+            style.backgroundWidth = 22;
+            style.backgroundHeight = 18;
+            style.radius = 2;
+            item.enterAnimation = "left";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.46;
+            item.exitDuration = 0.32;
+            item.titleDecoration = "highlight-band";
+          } else if (preset === "open-chapter") {
+            item.width = Math.round(width * 0.72);
+            item.x = 0;
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.052, height * 0.074));
+            style.color = "#f3efe6";
+            style.textAlign = "center";
+            style.backgroundEnabled = false;
+            item.enterAnimation = "zoom";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.62;
+            item.exitDuration = 0.35;
+            item.titleDecoration = "open-chapter";
+          } else if (preset === "right-callout") {
+            item.width = Math.round(width * 0.44);
+            item.x = Math.round(width * 0.198);
+            item.y = Math.round(height * -0.006);
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.03, height * 0.045));
+            style.color = "#f4f0e7";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#0e151b";
+            style.backgroundOpacity = 0.94;
+            style.backgroundWidth = 22;
+            style.backgroundHeight = 17;
+            style.radius = 2;
+            item.enterAnimation = "right";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.46;
+            item.exitDuration = 0.32;
+            item.titleDecoration = "corner-bracket";
+          } else if (preset === "top-banner") {
+            item.width = width;
+            item.x = 0;
+            item.y = Math.round(height * -0.189);
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.04, height * 0.057));
+            style.color = "#f4f0e7";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#0b1117";
+            style.backgroundOpacity = 0.9;
+            style.backgroundWidth = 22;
+            style.backgroundHeight = 14;
+            style.radius = 0;
+            item.enterAnimation = "rise";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.5;
+            item.exitDuration = 0.35;
+            item.titleDecoration = "chapter-band";
+          } else if (preset === "quote-panel") {
+            item.width = Math.round(width * 0.782);
+            item.x = 0;
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.043, height * 0.063));
+            style.color = "#f4efe4";
+            style.textAlign = "center";
+            style.backgroundEnabled = true;
+            style.background = "#0c1319";
+            style.backgroundOpacity = 0.84;
+            style.backgroundWidth = 24;
+            style.backgroundHeight = 20;
+            style.radius = 2;
+            item.enterAnimation = "fade";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.65;
+            item.exitDuration = 0.4;
+            item.titleDecoration = "quote-panel";
+          } else if (preset === "split-headline") {
+            item.width = Math.round(width * 0.86);
+            item.x = 0;
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.047, height * 0.068));
+            style.color = "#f4f0e7";
+            style.textAlign = "center";
+            style.backgroundEnabled = false;
+            item.enterAnimation = "zoom";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.52;
+            item.exitDuration = 0.34;
+            item.titleDecoration = "double-rule";
+          } else if (preset === "outline-card") {
+            item.width = Math.round(width * 0.8);
+            item.x = 0;
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.044, height * 0.066));
+            style.color = "#f4f0e7";
+            style.textAlign = "center";
+            style.backgroundEnabled = false;
+            item.enterAnimation = "fade";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.58;
+            item.exitDuration = 0.36;
+            item.titleDecoration = "corner-bracket";
+          } else if (preset === "corner-marker") {
+            item.width = Math.round(width * 0.49);
+            item.x = Math.round(width * -0.182);
+            item.y = Math.round(height * -0.189);
+            style.fontFamily = "Arial";
+            style.fontSize = Math.round(Math.min(width * 0.03, height * 0.043));
+            style.color = "#f4f0e7";
+            style.textAlign = "left";
+            style.backgroundEnabled = true;
+            style.background = "#0b1218";
+            style.backgroundOpacity = 0.9;
+            style.backgroundWidth = 16;
+            style.backgroundHeight = 12;
+            style.radius = 2;
+            item.enterAnimation = "left";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.42;
+            item.exitDuration = 0.32;
+            item.titleDecoration = "corner-marker";
+          } else if (preset === "soft-end-card") {
+            item.width = Math.round(width * 0.655);
+            item.x = 0;
+            item.y = 0;
+            style.fontFamily = "Georgia";
+            style.fontSize = Math.round(Math.min(width * 0.044, height * 0.064));
+            style.color = "#25282a";
+            style.textAlign = "center";
+            style.backgroundEnabled = true;
+            style.background = "#e7e0d3";
+            style.backgroundOpacity = 0.97;
+            style.backgroundWidth = 26;
+            style.backgroundHeight = 21;
+            style.radius = 3;
+            item.enterAnimation = "fade";
+            item.exitAnimation = "fade";
+            item.enterDuration = 0.7;
+            item.exitDuration = 0.5;
+            item.titleDecoration = "double-rule";
+          }
+          const thumbnailTextInsets = {
+            "small-card": 0.109,
+            "lower-third": 0.045,
+            "quote-rail": 0.132,
+            "chapter-band": 0.11,
+            "side-tag": 0.103,
+            "editorial-card": 0.169,
+            "speaker-lower-third": 0.069,
+            "highlight-band": 0.065,
+            "right-callout": 0.103,
+            "top-banner": 0.114,
+            "corner-marker": 0.093,
+          };
+          if (thumbnailTextInsets[preset]) {
+            style.backgroundWidth = Math.round(Number(item.width || width * 0.72) * thumbnailTextInsets[preset]);
+          }
+          // All title layouts need a legible plate over moving footage. A
+          // small set of editorial layouts intentionally started transparent;
+          // keep their line treatment but add a restrained dark backing.
+          if (!item.titleFullscreen && style.backgroundEnabled === false) {
+            style.backgroundEnabled = true;
+            style.background = "#101820";
+            style.backgroundOpacity = 0.9;
+            style.backgroundMode = "block";
+            style.backgroundFitText = true;
+            style.backgroundWidth = 24;
+            style.backgroundHeight = 18;
+            style.radius = 3;
+          }
+          if (!item.titleFullscreen) {
+            const plate = String(style.background || "#101820").match(/^#([0-9a-f]{6})$/i);
+            const luminance = plate
+              ? [0, 2, 4].map((offset) => parseInt(plate[1].slice(offset, offset + 2), 16) / 255)
+                  .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+                  .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0)
+              : 0.08;
+            item.titleAccentColor = luminance >= 0.48 ? "#8d7045" : "#d8bd81";
+          }
+          item.titleEyebrow = "";
+          item.titleDecoration = window.ClipTitleCardLayout.decorationForPreset(preset) || item.titleDecoration || "";
+          item.titleLayoutPreset = preset;
+          renderAll();
+          queueAutosave();
+          window.previewTitleAnimation?.(item);
+          if (created) {
+            requestAnimationFrame(() => {
+              $("titleCardText")?.focus();
+              $("titleCardText")?.select();
+            });
+            toast("已在播放头新建标题，可直接输入文案；预览已播放");
+          } else {
+            toast("效果已应用并预览；此标题可单独编辑和调整");
+          }
+        };
+      });
       $("presetList").onclick = (e) => {
         const editBtn = e.target.closest("[data-edit-preset]");
         if (editBtn) {
@@ -2365,6 +3194,28 @@ function scaleTimelineClipGeometry(ratio) {
                   .catch((error) => toast(`删除失败：${error.message}`));
               });
           }
+          return;
+        }
+        const builtinDelBtn = e.target.closest("[data-hide-builtin-preset]");
+        if (builtinDelBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          const key = builtinDelBtn.dataset.hideBuiltinPreset || "";
+          const target = presets.find((preset) => builtinCaptionPresetKey(preset) === key);
+          if (!target) return;
+          window.showAppDialog("删除内置预设", `确定从本机预设列表中删除「${target.name}」吗？此设置会保留到重启之后，不影响已套用的字幕和自定义模板。`, { confirm: true })
+            .then(async (confirmed) => {
+              if (!confirmed) return;
+              try {
+                const next = new Set(hiddenBuiltinPresetKeys);
+                next.add(key);
+                hiddenBuiltinPresetKeys = new Set(await nativeCall("saveHiddenCaptionPresets", [...next]));
+                renderPresets();
+                toast(`预设「${target.name}」已从列表删除`);
+              } catch (error) {
+                toast(`删除失败：${error.message}`);
+              }
+            });
           return;
         }
         const b = e.target.closest("[data-preset]");

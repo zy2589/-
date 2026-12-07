@@ -14,4 +14,5 @@ async function restoreAllExportPreferences(){
 }
 for(const id of [...exportPreferenceFields,'exportUseGpu','exportUseCpu'])for(const name of ['input','change'])$(id)?.addEventListener(name,()=>{if($('exportSpeedValue').disabled||$('exportSpeedValue').checkValidity())persistAllExportPreferences();});
 $('ccProofread').addEventListener('change',()=>nativeCall('saveExportPreferences',{ccProofread:$('ccProofread').checked}).catch(e=>toast(e.message)));
+$('ccSpeechLanguage')?.addEventListener('change',()=>nativeCall('saveExportPreferences',{ccSpeechLanguage:$('ccSpeechLanguage').value}).catch(e=>toast(e.message)));
 nativeCall('loadExportPreferences').then(value=>{if(typeof value.ccProofread==='boolean')$('ccProofread').checked=value.ccProofread;}).catch(()=>{});

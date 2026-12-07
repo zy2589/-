@@ -66,6 +66,21 @@ function filterSpeechLanguageList(query, languages) {
           speechLanguageCatalog = Array.isArray(s.speechLanguages) ? s.speechLanguages : [];
           renderManuscriptLanguageOptions(state.manuscriptLanguage || "en");
           const selectedLanguage = s.speechLanguage || "en";
+          const captionLanguage = $("ccSpeechLanguage");
+          if (captionLanguage) {
+            const preferenceResult = await window.native.loadExportPreferences().catch(() => ({ ok: true, value: {} }));
+            const savedPreferences = preferenceResult?.ok ? preferenceResult.value || {} : {};
+            const selectedCaptionLanguage = captionLanguage.dataset.catalogLoaded === "true"
+              ? captionLanguage.value
+              : savedPreferences.ccSpeechLanguage || "auto";
+            captionLanguage.replaceChildren(
+              ...speechLanguageCatalog.map((item) => new Option(`${item.label} · ${item.english || item.id}`, item.id)),
+            );
+            captionLanguage.value = speechLanguageCatalog.some((item) => item.id === selectedCaptionLanguage)
+              ? selectedCaptionLanguage
+              : "auto";
+            captionLanguage.dataset.catalogLoaded = "true";
+          }
           renderSpeechLanguageOptions(
             selectedLanguage,
             $("speechLanguageSearch")?.value || "",

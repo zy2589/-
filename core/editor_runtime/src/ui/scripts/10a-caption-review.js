@@ -1,14 +1,53 @@
+function sameReviewProblem(left, right) {
+  const closeTime = (a, b) => Number.isFinite(Number(a)) && Number.isFinite(Number(b)) &&
+    Math.abs(Number(a) - Number(b)) <= 0.01;
+  const clean = value => String(value || '').trim().replace(/\s+/g, ' ');
+  const sameOptional = (a, b) => !a || !b || a === b;
+  return !!left && !!right && (left.issueId || left.id) === (right.issueId || right.id) &&
+    left.type === right.type && closeTime(left.start, right.start) && closeTime(left.end, right.end) &&
+    sameOptional(left.sourceMediaId || '', right.sourceMediaId || '') &&
+    sameOptional(left.transcriptId || '', right.transcriptId || '') &&
+    (left.captionTrackId || 'caption') === (right.captionTrackId || 'caption') &&
+    clean(left.spokenText || left.spoken || left.text) === clean(right.spokenText || right.spoken || right.text) &&
+    clean(left.expectedText || left.expected) === clean(right.expectedText || right.expected);
+}
+
 // Keep every unresolved lexical difference visible on the review track,
 // including older projects whose CC words did not have review clips.
 function syncCaptionCorrectionReviews() {
   state.reviewCaptions ||= [];
   state.issues ||= [];
   normalizeCaptionPhraseReviews();
+  const uniqueReviews = [];
+  for (const review of state.reviewCaptions) {
+    const duplicate = uniqueReviews.find(existing => sameReviewProblem(existing, review));
+    if (!duplicate) {
+      uniqueReviews.push(review);
+      continue;
+    }
+    if (review.confirmedCut) duplicate.confirmedCut = true;
+    if (review.suppressReview) duplicate.suppressReview = true;
+    if (review.pendingCaption) duplicate.pendingCaption = true;
+    if (review.alreadyDisplayed) duplicate.alreadyDisplayed = true;
+    if (!duplicate.action && review.action) duplicate.action = review.action;
+    if (!duplicate.words?.length && review.words?.length) duplicate.words = review.words;
+  }
+  state.reviewCaptions = uniqueReviews;
   const resolved = new Set(correctExpandedCaptionWords(state.captions));
   const cosmetic = new Set();
   const repeatKey=text=>String(text||'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-  const mild=correctHarmlessCaptionWords((state.captions||[]).flatMap(c=>c.words||[]),state.reviewCaptions);
-  let mildIndex=0;for(const c of state.captions||[]){const previous=c.words||[];c.words=previous.map(()=>mild.words[mildIndex++]);if(c.words.some((word,index)=>word.display!==previous[index].display))c.text=joinCaptionWords(c.words);}
+  // Script-aligned CC words must keep their mismatch marker until the user
+  // accepts or edits them. Keep legacy harmless correction for non-transcript
+  // captions, while preserving every transcript edit as authored.
+  const mildRefs=[];
+  for(const caption of state.captions||[])if(!caption.transcriptId)
+    for(let index=0;index<(caption.words||[]).length;index++)mildRefs.push({caption,index,word:caption.words[index]});
+  const mild=correctHarmlessCaptionWords(mildRefs.map(ref=>ref.word),state.reviewCaptions);
+  for(let index=0;index<mildRefs.length;index++){
+    const ref=mildRefs[index],previous=ref.caption.words[ref.index];
+    ref.caption.words[ref.index]=mild.words[index];
+    if(ref.caption.words[ref.index].display!==previous.display)ref.caption.text=joinCaptionWords(ref.caption.words);
+  }
   for(const id of mild.resolvedIssueIds)resolved.add(id);
   for(const review of state.reviewCaptions){
     if(review.type!=='repeat' || /\s/.test(String(review.spokenText||'').trim()) || !repeatKey(review.spokenText))continue;
@@ -31,6 +70,36 @@ function syncCaptionCorrectionReviews() {
     if (correction.words.some(w=>w.autoNumericCorrected || w.autoContractionCorrected || w.scriptureRestored)) caption.text = joinCaptionWords(correction.words);
     for (const id of contraction.resolvedIssueIds) resolved.add(id);
     for (const id of correction.resolvedIssueIds) resolved.add(id);
+  }
+  // Older transcript alignments may have marked an ASR-only word green even
+  // though it sits between two aligned manuscript words. Promote those words
+  // to the existing red review state; a genuine ending after the final script
+  // word remains eligible for the existing green addition state.
+  const transcriptStreams = new Map();
+  for (const caption of state.captions || []) {
+    if (!caption.transcriptId) continue;
+    const key = `${caption.transcriptId}|${caption.ownerClipId || caption.sourceMediaId || ''}`;
+    const stream = transcriptStreams.get(key) || [];
+    stream.push(...(caption.words || []));
+    transcriptStreams.set(key, stream);
+  }
+  const interiorLegacyAdditions = new WeakSet();
+  for (const stream of transcriptStreams.values()) {
+    stream.sort((a,b)=>Number(a.start)-Number(b.start));
+    const hasExpected = word => !word.userKept && word.matchType !== 'edited' &&
+      ['match','near'].includes(word.matchType) && !!String(word.referenceExpected || word.expectedDisplay || '').trim();
+    const before = new Array(stream.length).fill(false), after = new Array(stream.length).fill(false);
+    let seen = false;
+    for (let index=0;index<stream.length;index++) { before[index]=seen; seen ||= hasExpected(stream[index]); }
+    seen = false;
+    for (let index=stream.length-1;index>=0;index--) { after[index]=seen; seen ||= hasExpected(stream[index]); }
+    for (let index=0;index<stream.length;index++) {
+      const word=stream[index];
+      const hasNoManuscriptWord= !String(word.referenceExpected || word.expectedDisplay || '').trim();
+      const wasDroppedAsUnreferencedError=word.matchType==='error' && hasNoManuscriptWord;
+      if (before[index] && after[index] && !word.userKept &&
+          (word.issueType==='addition' || word.matchType==='spoken_addition' || wasDroppedAsUnreferencedError)) interiorLegacyAdditions.add(word);
+    }
   }
   for (const word of (state.captions || []).flatMap(c=>c.words || [])) if (word.issueId) resolved.delete(word.issueId);
   // Older analyses sometimes kept additions only in the review lane.
@@ -67,19 +136,33 @@ function syncCaptionCorrectionReviews() {
   for (const caption of state.captions || []) {
     for (const word of caption.words || []) {
       if (cosmetic.has(word.issueId)) { if(word.acronymReviewId)word.reviewDismissed=true; word.issueId = ''; word.issueType = ''; word.action = ''; }
-      if (word.meaningReview?.meaningImpact === 'same' || word.autoMildCorrected || word.autoContractionCorrected || word.autoNumericCorrected || word.reviewDismissed || word.userKept || word.matchType === 'edited' || word.issueType === 'edited-timing') continue;
+      if(interiorLegacyAdditions.has(word)){
+        word.issueType='mismatch';word.matchType='error';word.action='review';word.issueId ||= uid();
+      }
+      if(caption.transcriptId&&word.autoMildCorrected&&word.issueType==='addition'){
+        word.issueType='mismatch';word.matchType='error';word.action='review';word.issueId ||= uid();
+      }
+      // Older saves can retain a mismatch alongside a stale dismissed flag.
+      // Dismissing a hint clears issueType/issueId; if those fields are still
+      // present, this is an unresolved mismatch and must keep its red review.
+      if (word.reviewDismissed && word.issueType === 'mismatch' && word.issueId &&
+          !word.userKept && word.matchType !== 'edited') word.reviewDismissed = false;
+      if (word.meaningReview?.meaningImpact === 'same' || (word.autoMildCorrected && word.issueType!=='mismatch') || word.autoContractionCorrected || word.autoNumericCorrected || word.reviewDismissed || word.userKept || word.matchType === 'edited' || word.issueType === 'edited-timing') continue;
       const recognized = word.recognizedDisplay || word.originalDisplay || word.display || '';
       const expected = word.referenceExpected || word.expectedDisplay || '';
-      const addition = ['addition','extra'].includes(word.issueType) || word.matchType === 'spoken_addition';
+      const addition = word.issueType === 'addition' || word.matchType === 'spoken_addition';
       if (addition) { word.issueType = 'addition'; word.matchType = 'spoken_addition'; word.issueId = ''; word.action = ''; continue; }
-      if (!captionCorrectionDiffers(recognized, expected)) {
+      const unreferencedMismatch=word.issueType==='mismatch' && !captionCorrectionKey(expected);
+      if (!unreferencedMismatch && !captionCorrectionDiffers(recognized, expected)) {
         if (word.issueType === 'mismatch') { word.issueType = ''; word.issueId = ''; word.action = ''; }
         continue;
       }
       if (word.issueType === 'repeat') continue;
       const existing = state.reviewCaptions.find(review =>
         (word.issueId && (review.issueId || review.id) === word.issueId) &&
-        (!review.ownerClipId || review.ownerClipId === caption.ownerClipId) &&
+        (!review.sourceMediaId || !caption.sourceMediaId || review.sourceMediaId === caption.sourceMediaId) &&
+        (!review.transcriptId || !caption.transcriptId || review.transcriptId === caption.transcriptId) &&
+        (!review.captionTrackId || review.captionTrackId === (caption.trackId || 'caption')) &&
         word.start < review.end && word.end > review.start);
       if (existing) continue;
       const id = word.issueId || uid();
@@ -249,6 +332,8 @@ function showReviewDetails(id) {
   if (review.type === 'mismatch') button('使用正确文案', () => { if(replaceReviewCaption(review.id,'expected')) reviewDetailsDialog.close(); });
   if (review.type !== 'missing' && review.action !== 'missing')
     button('使用识别文案', () => { if(replaceReviewCaption(review.id,'spoken')) reviewDetailsDialog.close(); });
+  if (review.type !== 'missing' && review.action !== 'missing')
+    button('删除对应字幕（保留音视频）', () => { reviewDetailsDialog.close(); batchReviewAction([review.id], 'deleteCaptions'); });
   button('忽略提示', () => { reviewDetailsDialog.close(); snapshot(); dismissReviewHints([review.id]); });
   button('关闭', () => reviewDetailsDialog.close());
   reviewDetailsDialog.append(heading, detail, actions);

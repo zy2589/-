@@ -91,6 +91,10 @@ function syncOpenProjectTab(id, name) {
 async function activateOpenProjectTab(id) {
   if (!id || id === state.projectId || projectTabSwitchBusy) return;
   if (!openProjectTabs.some(project => project.id === id)) return;
+  if (state.exportPreparing) {
+    toast('导出任务正在准备，后台任务启动后即可切换工程标签');
+    return;
+  }
   if (window.mediaOperationBusy) {
     toast('请先完成当前素材处理，再切换工程');
     return;
@@ -100,6 +104,10 @@ async function activateOpenProjectTab(id) {
   try {
     if (state.playing && typeof togglePlay === 'function') await togglePlay();
     await flushAutoSave();
+    if (state.exportPreparing) {
+      toast('导出任务正在准备，后台任务启动后即可切换工程标签');
+      return;
+    }
     const record = await nativeCall('loadProject', id);
     await enterProject(record);
   } catch (error) {
@@ -115,6 +123,10 @@ async function closeOpenProjectTab(id) {
   const index = openProjectTabs.findIndex(project => project.id === id);
   if (index < 0) return;
   const isActive = state.editorActive && state.projectId === id;
+  if (state.exportPreparing && state.exportPreparingProjectId === id) {
+    toast('该工程正在准备导出，后台任务启动后即可切换或关闭标签');
+    return;
+  }
   if (state.exportJobId && state.exportProjectId === id) {
     toast('该工程正在后台导出，导出完成前不能关闭它');
     return;
@@ -131,6 +143,8 @@ async function closeOpenProjectTab(id) {
         if (state.projectId === id) return;
       } else {
         await backToHome();
+        if (state.exportPreparing && state.exportPreparingProjectId === id) return;
+        if (state.editorActive && state.projectId === id) return;
       }
     } catch (error) {
       toast(`关闭工程标签失败：${error.message || error}`);

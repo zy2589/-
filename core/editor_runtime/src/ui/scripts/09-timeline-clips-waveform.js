@@ -105,7 +105,7 @@ function assignOverlapLanes(items = []) {
               ? c.words
               : displayText.split(/\s+/).filter(Boolean).map((display) => ({ display })))
               .map((word, wordIndex) => {
-                const status = ['repeat','mismatch'].includes(word.issueType) ? 'error' : word.issueType === 'addition' || word.matchType === 'spoken_addition' ? 'addition' : word.matchType === 'near' ? 'near' : 'match';
+                const status = ['repeat','mismatch','extra','semantic','spokenDiff'].includes(word.issueType) ? 'error' : word.issueType === 'addition' || word.matchType === 'spoken_addition' || word.ccReferenceReview ? 'addition' : word.matchType === 'near' ? 'near' : 'match';
                 const expected = String(word.expectedDisplay || "").trim();
                 const issueId = String(word.issueId || ""),
                   action = issueId && word.action === "cut"

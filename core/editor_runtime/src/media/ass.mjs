@@ -17,7 +17,7 @@ import { mediaBinary, supportRoot, estimateSpawnCommandLength, WINDOWS_SPAWN_SAF
 
 const execFileAsync = promisify(execFile);
 
-function resolveFontFile(style = {}) {
+export function resolveFontFile(style = {}) {
   const candidates = [style.fontFile, ...fallbackFontFiles()];
   const direct = candidates.find(
     (candidate) => candidate && fs.existsSync(candidate),
@@ -74,13 +74,17 @@ function animationIntensity(item, mode) {
   if (!id) return "0";
   const start = Math.max(0, Number(item.start || 0));
   const end = Math.max(start + 0.04, Number(item.end || start + 0.04));
+  const span = end - start;
   const duration = Math.min(
-    end - start,
-    Math.max(0.15, Number(item[`${mode}Duration`] || 0.45)),
+    span / 2,
+    Math.max(0.04, Number(item[`${mode}Duration`] || 0.45)),
   );
+  const from = mode === "enter" ? start : end - duration;
+  const progress = `max(0,min(1,(t-${from.toFixed(4)})/${duration.toFixed(4)}))`;
+  const eased = `(${progress})*(${progress})*(3-2*(${progress}))`;
   return mode === "enter"
-    ? `if(between(t,${start.toFixed(4)},${(start + duration).toFixed(4)}),1-(t-${start.toFixed(4)})/${duration.toFixed(4)},0)`
-    : `if(between(t,${(end - duration).toFixed(4)},${end.toFixed(4)}),(t-${(end - duration).toFixed(4)})/${duration.toFixed(4)},0)`;
+    ? `if(between(t,${start.toFixed(4)},${(start + duration).toFixed(4)}),1-${eased},0)`
+    : `if(between(t,${from.toFixed(4)},${end.toFixed(4)}),${eased},0)`;
 }
 
 export function animatedPosition(item, axis, base, distance = 180) {
@@ -101,7 +105,7 @@ export function animatedPosition(item, axis, base, distance = 180) {
   return additions.length ? `${base}+${additions.join("+")}` : base;
 }
 
-function animatedAlpha(item, baseOpacity = 1) {
+export function animatedAlpha(item, baseOpacity = 1) {
   const enter = animationIntensity(item, "enter"),
     exit = animationIntensity(item, "exit");
   if (enter === "0" && exit === "0")
@@ -109,12 +113,12 @@ function animatedAlpha(item, baseOpacity = 1) {
   return `${Math.max(0, Math.min(1, Number(baseOpacity ?? 1))).toFixed(3)}*(1-max(${enter},${exit}))`;
 }
 
-function spacedText(value, wordSpacing = 0) {
+export function spacedText(value, wordSpacing = 0) {
   const count = Math.max(1, Math.min(8, 1 + Math.round(Number(wordSpacing || 0) / 6)));
   return String(value || "").replace(/ /g, " ".repeat(count));
 }
 
-function casedText(value, mode = "none") {
+export function casedText(value, mode = "none") {
   const text = String(value || "");
   if (mode === "upper") return text.toUpperCase();
   if (mode === "lower") return text.toLowerCase();
@@ -969,6 +973,56 @@ export function installLocalFont(sourcePath) {
 
 function captionPresetsPath() {
   return path.join(supportRoot(), "caption-presets.json");
+}
+
+function hiddenCaptionPresetsPath() {
+  return path.join(supportRoot(), "hidden-caption-presets.json");
+}
+
+function normalizeHiddenCaptionPresetKeys(input) {
+  if (!Array.isArray(input)) return [];
+  const values = [];
+  const seen = new Set();
+  for (const value of input) {
+    if (typeof value !== "string" || value.length > 512) continue;
+    try {
+      const parts = JSON.parse(value);
+      if (!Array.isArray(parts) || parts.length !== 2 || parts.some(part => typeof part !== "string" || !part.trim())) continue;
+      const key = JSON.stringify(parts.map(part => part.trim()));
+      if (seen.has(key)) continue;
+      seen.add(key);
+      values.push(key);
+      if (values.length >= 500) break;
+    } catch {}
+  }
+  return values;
+}
+
+export function hiddenCaptionPresets() {
+  try {
+    return normalizeHiddenCaptionPresetKeys(JSON.parse(fs.readFileSync(hiddenCaptionPresetsPath(), "utf8")));
+  } catch {
+    return [];
+  }
+}
+
+export function saveHiddenCaptionPresets(input) {
+  if (!Array.isArray(input)) throw new Error("内置预设删除记录格式无效。");
+  const values = normalizeHiddenCaptionPresetKeys(input);
+  const destination = hiddenCaptionPresetsPath();
+  fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
+  const temporary = `${destination}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(values, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+      flag: "wx",
+    });
+    fs.renameSync(temporary, destination);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+  return values;
 }
 
 function ensureCaptionPresetsSeeded() {

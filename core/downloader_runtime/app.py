@@ -33,6 +33,9 @@ _drive_guard = threading.Lock()
 _drive_locks = {}
 _drive_completed = {}
 _batch_download_cache = {}
+NUMBERLESS_LEAD_INPUT = 'Tap the link in my bio for a free BIBLE STUDY.'
+NUMBERLESS_LEAD_COPY = 'Tap the link in my bio\nfor a free BIBLE STUDY.'
+NUMBERLESS_LEAD_ORANGE_SPANS = {'1': [[6, 10]]}
 _batch_download_locks = {}
 VIDEO_SUFFIXES = frozenset({'.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.mpeg', '.mpg', '.ts',
                            '.flv', '.wmv', '.3gp', '.mts', '.m2ts', '.ogv', '.vob'})
@@ -52,7 +55,8 @@ def try_publish_title_png(design, title, output, resolution, backup_root):
             image_design = replace_title(image_design, title_text)
         else:
             image_design['lines'] = []
-        if not str(image_design.get('phone_input') or '').strip():
+        if (not str(image_design.get('phone_input') or '').strip()
+                and not image_design.get('numberless_lead_copy')):
             image_design['footer'] = ''
             image_design['footer_roles'] = []
             image_design['footer_styles'] = []
@@ -1227,9 +1231,15 @@ class App:
         self.layout = tk.StringVar(value='自动')
         self.resolution = tk.StringVar(value='1080x1920')
         try:
-            saved_denoise = max(0, min(100, int(saved_settings.get('denoise_strength', 30))))
+            saved_denoise = max(0, min(100, int(saved_settings.get('denoise_strength', 0))))
         except (TypeError, ValueError):
-            saved_denoise = 30
+            saved_denoise = 0
+        # 30% and 50% were previous built-in defaults. Move either legacy
+        # default to the requested manual-off baseline while preserving other
+        # saved strengths the user deliberately chose.
+        if saved_denoise in (30, 50):
+            saved_denoise = 0
+            update_settings(self.settings_path, denoise_strength=0)
         self.global_denoise = tk.IntVar(value=saved_denoise)
         if not self.embedded:
             root.title('剪辑助手')
@@ -1298,7 +1308,7 @@ class App:
         self.denoise_scale.pack(side='left', fill='x', expand=True, padx=(4, 8))
         bind_scale_wheel(self.denoise_scale, step=1)
         ToolTip(self.denoise_scale, '剪辑页和下载区共用同一个 DeepFilterNet 引擎；这里设置全局强度，每行也可单独覆盖。')
-        self.denoise_label = ttk.Label(noise_row, text='30%', width=5, style='Muted.TLabel')
+        self.denoise_label = ttk.Label(noise_row, text='0%', width=5, style='Muted.TLabel')
         self.denoise_label.configure(text=f'{self.global_denoise.get()}%')
         self.denoise_label.pack(side='left')
         ttk.Label(noise_row, text='每行可单独设置', style='Muted.TLabel').pack(side='left', padx=(8, 0))
@@ -1308,7 +1318,7 @@ class App:
         task_content=ttk.Frame(task_box,padding=0)
         task_content.pack(fill='both',expand=True)
         column_weights=(0,0,1,1,2,3,3,0,0,0,0)
-        column_minimums=(28,34,52,70,72,120,90,68,52,115,42) if window_width<900 else ((30,40,65,84,92,165,115,72,58,128,44) if window_width<1120 else (34,44,75,96,110,210,150,78,64,145,46))
+        column_minimums=(28,34,52,90,72,120,90,68,52,115,42) if window_width<900 else ((30,40,65,104,92,165,115,72,58,128,44) if window_width<1120 else (34,44,75,116,110,210,150,78,64,145,46))
         self.rows=[];self.row_statuses=[];self.row_clear_buttons=[]
         self.script_vars=[];self.create_project_vars=[];self.project_request_rows={}
         self._script_edit_after=None
@@ -1317,7 +1327,8 @@ class App:
         self.title_entries=[];self.title_font_paths=[];self.title_color_ranges=[]
         self.title_background_ranges=[];self.title_effects=[]
         self.title_last_values=[];self.title_selection_ranges=[];self.title_manual_lines=[]
-        self.phone_vars=[];self.phone_source_numbers=[];self.original_phone_values=[];self.auto_phone_values=[]
+        self.phone_vars=[];self.phone_entries=[];self.numberless_lead_vars=[];self.numberless_restore_values=[]
+        self.phone_source_numbers=[];self.original_phone_values=[];self.auto_phone_values=[]
         self.background_vars=[];self.background_checks=[];self.progress_labels=[];self.input_entries=[];self.title_layout_picks=[]
         self.script_entries=[]
         self.title_preview_popup=None;self.title_preview_image_label=None;self.title_preview_heading=None
@@ -1341,12 +1352,12 @@ class App:
         self.column_refresh_buttons=[]
         refresh_fields={
             2:('name','人名'),
-            3:('phone','号码'),
+            3:('phone','号码/文案'),
             4:('title','视频名称'),
             5:('script','正确文案'),
             6:('link','视频链接'),
         }
-        for column, text in enumerate(('建工程', '序号', '人名', '号码', '视频名称', '正确文案', '视频链接', '语言', '降噪', '进度', '清空')):
+        for column, text in enumerate(('建工程', '序号', '人名', '号码/文案', '视频名称', '正确文案', '视频链接', '语言', '降噪', '进度', '清空')):
             if column in refresh_fields:
                 field,label_text=refresh_fields[column]
                 header_cell=ttk.Frame(self.row_form)
@@ -1555,11 +1566,12 @@ class App:
         script=tk.StringVar()
         create_project=tk.BooleanVar(value=False)
         page,phone=tk.StringVar(value='1'),tk.StringVar()
+        numberless_lead=tk.BooleanVar(value=False)
         language=tk.StringVar(value=DEFAULT_LANGUAGE)
         background=tk.BooleanVar(value=False)
         title_layout=tk.StringVar(value='全局')
         denoise=tk.StringVar(value='全局')
-        self.rows.append((name,title,link));self.page_vars.append(page);self.language_vars.append(language);self.phone_vars.append(phone);self.title_layout_vars.append(title_layout)
+        self.rows.append((name,title,link));self.page_vars.append(page);self.language_vars.append(language);self.phone_vars.append(phone);self.numberless_lead_vars.append(numberless_lead);self.numberless_restore_values.append('');self.title_layout_vars.append(title_layout)
         self.script_vars.append(script);self.create_project_vars.append(create_project)
         self.row_statuses.append('待下载')
         self.title_entries.append(None);self.title_font_paths.append('');self.title_color_ranges.append([])
@@ -1585,8 +1597,21 @@ class App:
         name_entry=ttk.Entry(row,textvariable=name,width=7,justify='left',style='Cell.TEntry')
         name_entry.grid(row=grid_row+1,column=2,sticky='ew',pady=4,padx=3)
         name_entry.bind('<<Paste>>',lambda event,i=index:self.paste_column_values(event,i,'name'),add='+')
-        phone_entry=ttk.Entry(row,textvariable=phone,width=15,justify='left',style='Cell.TEntry')
-        phone_entry.grid(row=grid_row+1,column=3,sticky='ew',padx=3,pady=4)
+        phone_cell=ttk.Frame(row)
+        phone_cell.grid(row=grid_row+1,column=3,sticky='ew',padx=3,pady=4)
+        phone_cell.columnconfigure(1,weight=1)
+        numberless_check=tk.Checkbutton(
+            phone_cell,variable=numberless_lead,command=lambda i=index:self.toggle_numberless_lead(i),
+            takefocus=False,background=project_colors['bg'],foreground=project_colors['fg'],
+            activebackground=project_colors['bg'],activeforeground=project_colors['fg'],
+            selectcolor=project_colors['field'],disabledforeground=project_colors['disabled'],
+            indicatoron=True,relief='flat',borderwidth=0,highlightthickness=0,
+            padx=0,pady=0,cursor='hand2')
+        numberless_check.grid(row=0,column=0,sticky='w',padx=(0,3))
+        ToolTip(numberless_check,'勾选后自动填入固定无号码引流文案；取消勾选会恢复此栏原内容。')
+        phone_entry=ttk.Entry(phone_cell,textvariable=phone,width=15,justify='left',style='Cell.TEntry')
+        phone_entry.grid(row=0,column=1,sticky='ew')
+        self.phone_entries.append(phone_entry)
         phone_entry.bind('<<Paste>>',lambda event,i=index:self.paste_column_values(event,i,'phone'),add='+')
         title_cell=ttk.Frame(row)
         title_cell.grid(row=grid_row+1,column=4,sticky='ew',padx=3,pady=4)
@@ -1630,6 +1655,7 @@ class App:
         page_entry.bind('<KeyRelease>',lambda _,i=index:self.preview_page(i))
         phone_entry.bind('<FocusIn>',lambda _,i=index:self.preview_page(i))
         phone_entry.bind('<FocusOut>',lambda _,i=index:self.format_phone_cell(i),add='+')
+        phone.trace_add('write',lambda *_,i=index:self.sync_numberless_lead(i))
         phone.trace_add('write',lambda *_,i=index:self.preview_page(i))
         for entry in (name_entry,title_entry,link_entry):
             entry.bind('<FocusIn>',lambda _,i=index:self.preview_folder(i))
@@ -1645,7 +1671,7 @@ class App:
         # Changing the selected template language must not fill the row's phone field.
         language.trace_add('write',lambda *_,i=index:self.preview_page(i))
         phone.trace_add('write',lambda *_,i=index:self.refresh_title_preview(i))
-        ToolTip(phone_entry,'手动填写时用此号码替换模板号码；切换语种不会自动填入号码。留空仍使用模板原号码。')
+        ToolTip(phone_entry,'填写电话号码时替换模板号码；填写不带号码的引流文案时直接显示该文案。留空仍使用模板原文案。')
         ToolTip(page_entry,'选择本行引流模板语种。每种语言使用“引流模板”里保存的独立文案；还没有的语种可从英语模板复制后编辑。')
         ToolTip(progress,lambda label=progress:label.cget('text'))
         if hasattr(self,'last_snapshot'):
@@ -1941,6 +1967,7 @@ class App:
         theme=self.theme.get();layout=self.layout.get()
         language_code=self.selected_template_language_code(index)
         position=self.page_vars[index].get().strip()
+        lead_copy=self.supplied_lead_copy(index)
         design=None
         if position:
             pages=read_pages(self.cache_path)
@@ -1949,7 +1976,7 @@ class App:
             if number is not None:
                 try:
                     design=page_design(pages,number,theme,layout,read_style(self.cache_path),
-                                       phone_override=self.phone_vars[index].get())
+                                       phone_override='' if lead_copy else self.phone_vars[index].get())
                 except ValueError:
                     design=page_design(pages,number,theme,layout,read_style(self.cache_path))
         if design is None:
@@ -1958,6 +1985,14 @@ class App:
                     'lines':[{'size':52,'bold':True,'runs':[]}]}
             design.update(read_style(self.cache_path))
             design.update(theme=theme,layout=layout)
+        if lead_copy:
+            design['footer']=lead_copy
+            design['phone']=''
+            design['phone_input']=''
+            design['footer_roles']=[]
+            design['footer_styles']=[]
+            design['footer_auto_highlights']={}
+            design['footer_force_orange_spans']=NUMBERLESS_LEAD_ORANGE_SPANS
         design['template_language']=language_code
         override={'1行':'单行','2行':'两行','3行':'三行','4行':'四行'}.get(self.title_layout_vars[index].get())
         if override:
@@ -1969,6 +2004,7 @@ class App:
         value=self.phone_vars[index].get().strip()
         automatic=self.auto_phone_values[index].strip()
         if not value:return ''
+        if self.supplied_lead_copy(index):return ''
         from page_cache import format_phone_like
         formatted=format_phone_like(automatic or '+1',value)
         # Phone parsing is intentionally permissive at the input stage. If a
@@ -1981,6 +2017,50 @@ class App:
             self.original_phone_values[index]=formatted
             return ''
         return '' if formatted==automatic else formatted
+
+    def toggle_numberless_lead(self,index):
+        """Fill or restore this row's phone-field value from its CTA checkbox."""
+        if self.active:
+            self.sync_numberless_lead(index)
+            self.status.config(text='下载期间不能切换本行引流文案。')
+            return
+        if self.numberless_lead_vars[index].get():
+            if not self.supplied_lead_copy(index):
+                self.numberless_restore_values[index]=self.phone_vars[index].get()
+            self.phone_vars[index].set(NUMBERLESS_LEAD_INPUT)
+        else:
+            if self.supplied_lead_copy(index):
+                self.phone_vars[index].set(self.numberless_restore_values[index])
+            self.numberless_restore_values[index]=''
+        self.sync_numberless_lead(index)
+
+    def sync_numberless_lead(self,index):
+        """Keep the row checkbox and phone entry state aligned with its content."""
+        is_lead_copy=bool(self.supplied_lead_copy(index))
+        if self.numberless_lead_vars[index].get()!=is_lead_copy:
+            self.numberless_lead_vars[index].set(is_lead_copy)
+        try:
+            self.phone_entries[index].configure(state='readonly' if is_lead_copy else 'normal')
+        except (IndexError,tk.TclError):
+            pass
+
+    def supplied_lead_copy(self,index):
+        """Return phone-field text when it is copy rather than a phone number."""
+        value=self.phone_vars[index].get().strip()
+        if not value:return ''
+        from page_cache import extract_phone_input
+        if extract_phone_input(value):return ''
+        normalized=' '.join(value.split()).casefold()
+        expected=' '.join(NUMBERLESS_LEAD_INPUT.split()).casefold()
+        return NUMBERLESS_LEAD_COPY if normalized==expected else ''
+
+    def unsupported_phone_text(self,index):
+        """Reject text in the phone field unless it is the one supported CTA."""
+        value=self.phone_vars[index].get().strip()
+        if not value or self.supplied_lead_copy(index):return ''
+        from page_cache import extract_phone_input
+        if extract_phone_input(value):return ''
+        return value if any(character.isalpha() for character in value) else ''
 
     def show_title_preview(self,index):
         self.title_preview_after=None
@@ -2178,6 +2258,7 @@ class App:
         self.page_vars[index].set('1')
         self.language_vars[index].set(DEFAULT_LANGUAGE)
         self.phone_vars[index].set('')
+        self.numberless_restore_values[index]=''
         self.title_layout_vars[index].set('全局')
         self.denoise_vars[index].set('全局')
         self.background_vars[index].set(False)
@@ -2568,6 +2649,7 @@ class App:
                     self.phone_source_numbers[index]=None
                     self.original_phone_values[index]=''
                     self.auto_phone_values[index]=''
+                    self.numberless_restore_values[index]=''
                 elif field=='title':
                     self.title_font_paths[index]=''
                     self.title_color_ranges[index]=[]
@@ -2722,6 +2804,14 @@ class App:
     def preview_page(self, index):
         from page_cache import read_pages, page_footer, format_phone, format_phone_like, page_number_for_position
         try:
+            lead_copy=self.supplied_lead_copy(index)
+            if lead_copy:
+                self.status.config(text=f'第{index+1}行：使用引流文案（不带号码）\n{lead_copy}')
+                return
+            unsupported=self.unsupported_phone_text(index)
+            if unsupported:
+                self.status.config(text=f'第{index+1}行：号码栏目前只支持电话号码或这句固定文案：\n{NUMBERLESS_LEAD_INPUT}')
+                return
             pages = read_pages(self.cache_path)
             number = int(self.page_vars[index].get())
             language_code=self.selected_template_language_code(index)
@@ -2803,9 +2893,10 @@ class App:
 
     def format_phone_cell(self,index):
         """Apply the page library's international phone formatting after editing."""
-        from page_cache import format_phone_like
+        from page_cache import format_phone_like, extract_phone_input
         value=self.phone_vars[index].get().strip()
         if not value:return
+        if not extract_phone_input(value) and any(character.isalpha() for character in value):return
         existing=self.auto_phone_values[index].strip()
         if not existing:
             try:
@@ -2889,8 +2980,12 @@ class App:
             from page_cache import read_pages, page_design, read_style, page_number_for_position, page_footer, format_phone_like
             cached_pages = read_pages(self.cache_path)
             for index, page in enumerate(self.page_vars):
+                unsupported=self.unsupported_phone_text(index)
+                if unsupported:
+                    raise ValueError(f'第 {index+1} 行号码栏只支持电话号码，或这句固定引流文案：\n{NUMBERLESS_LEAD_INPUT}')
                 supplied = self.supplied_phone(index)
-                if not any(value.strip() for value in values[index]) and not supplied:
+                lead_copy = self.supplied_lead_copy(index)
+                if not any(value.strip() for value in values[index]) and not supplied and not lead_copy:
                     continue
                 position = page.get().strip() or '1'
                 try:
@@ -2905,11 +3000,16 @@ class App:
                         config_path=Path(self.settings_path).parent/'graphic-template-1.json'
                         try:old_phone=json.loads(config_path.read_text(encoding='utf-8')).get('phone','+1(240)726-0061')
                         except (OSError,ValueError,TypeError):old_phone='+1(240)726-0061'
-                    formatted = format_phone_like(old_phone, supplied) if supplied else format_phone_like(old_phone,old_phone)
+                    formatted = (format_phone_like(old_phone, supplied) if supplied else
+                                 ('' if lead_copy else format_phone_like(old_phone,old_phone)))
                     if supplied and not formatted:
                         raise ValueError('号码无法识别，请检查号码，必要时补上国家区号。')
                     templates[index] = page_design(cached_pages, source_number, template_theme, self.layout.get(),
                                                    read_style(self.cache_path), phone_override=formatted)
+                    if lead_copy:
+                        templates[index].update(footer=lead_copy,phone='',phone_input='',numberless_lead_copy=True,
+                                                footer_roles=[],footer_styles=[],footer_auto_highlights={},
+                                                footer_force_orange_spans=NUMBERLESS_LEAD_ORANGE_SPANS)
                     templates[index]['phone_input']=supplied
                     templates[index]['template_language']=target_language
                     templates[index]['selected_template_language']=language
@@ -2919,7 +3019,7 @@ class App:
             if not 1 <= count <= 10:
                 raise ValueError('同时下载数量必须在 1 到 10 之间')
             task_values = [row if any(value.strip() for value in row) else
-                           ((f'第{i + 1}行', '', '') if self.supplied_phone(i) else row)
+                           ((f'第{i + 1}行', '', '') if (self.supplied_phone(i) or self.supplied_lead_copy(i)) else row)
                            for i, row in enumerate(values)]
             if retry_keys:
                 tasks = [(self.jobs[key]['row'], self.jobs[key]['name'], self.jobs[key]['url'],
@@ -3029,7 +3129,8 @@ class App:
                         continue
                     title = str(task_values[index][1] or '').strip()
                     supplied = self.supplied_phone(index).strip()
-                    if not title and not supplied:
+                    lead_copy = self.supplied_lead_copy(index)
+                    if not title and not supplied and not lead_copy:
                         continue
                     path = next(task[3] for task in tasks if task[0] == index)
                     design = templates[index]

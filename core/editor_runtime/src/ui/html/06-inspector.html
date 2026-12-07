@@ -2,6 +2,7 @@
           <nav class="tabs">
             <button class="tab active" data-inspect="basic">属性</button
             ><button class="tab" data-inspect="splice">布局</button
+            ><button class="tab" data-inspect="animation">动画</button
             ><button class="tab" data-inspect="color">调色</button
             ><button class="tab feature-retired" data-inspect="filter" hidden aria-hidden="true">滤镜</button
             ><button class="tab" data-inspect="audio">音频</button>
@@ -675,7 +676,178 @@
                 </div>
               </div>
             </div>
-            <div class="sidepage" id="inspect-animation" hidden aria-hidden="true">
+            <div class="sidepage" id="inspect-animation">
+              <div class="inspectsection">
+                <h3>标题卡片效果</h3>
+                <p class="small" id="titleCardEffectHint">悬停可预览；点击效果会在播放头添加标题。选中标题后可单独调整。</p>
+                <label class="field title-card-text-field"><span class="small">当前标题文案</span><textarea class="input" id="titleCardText" rows="2" placeholder="点一张卡片即可在播放头新建标题"></textarea></label>
+                <label class="field title-card-text-field"><span class="small">辅助文字（手动添加后显示）</span><input class="input" id="titleCardEyebrow" placeholder="默认不添加；手动填写后才显示"></label>
+                <div class="title-word-color-panel">
+                  <label><span class="small">选中文字颜色</span><input class="input colorinput" id="titleCardSelectionColor" type="color" value="#ffd166" disabled></label>
+                  <div class="title-word-color-actions"><button class="btn" id="titleCardApplySelectionColor" type="button" disabled>应用到所选文字</button><button class="btn" id="titleCardClearWordColors" type="button" disabled>清除局部颜色</button></div>
+                  <small>先在上方标题文案中拖选文字，再应用颜色。Jesus、God、Holy Spirit 会依底板明暗自动高亮。</small>
+                </div>
+                <div class="title-card-style-controls">
+                  <label><span class="small">标题字体</span><select class="select" id="titleCardFont">
+                    <option value="Georgia">Georgia</option><option value="Arial">Arial</option><option value="Helvetica">Helvetica</option>
+                    <option value="Microsoft YaHei">微软雅黑</option><option value="SimHei">黑体</option><option value="PingFang SC">苹方</option>
+                    <option value="Noto Sans SC">思源黑体</option><option value="Noto Serif SC">思源宋体</option><option value="Times New Roman">Times New Roman</option>
+                    <option value="Segoe UI">Segoe UI</option><option value="Impact">Impact</option><option value="KaiTi">楷体</option>
+                  </select></label>
+                  <label><span class="small">主标题颜色</span><input class="input colorinput" id="titleCardTextColor" type="color" value="#f5f1e8"></label>
+                  <label><span class="small">装饰线 / 小标题颜色</span><input class="input colorinput" id="titleCardAccentColor" type="color" value="#d8bd81"></label>
+                  <label><span class="small">卡片 / 全屏底色</span><input class="input colorinput" id="titleCardBackgroundColor" type="color" value="#0b121b"></label>
+                </div>
+                <p class="small title-card-style-hint">只修改当前标题。改底色会启用普通卡片底板；全屏时修改整幅背景色。</p>
+                <div class="title-card-background-panel">
+                  <h3>背景板</h3>
+                  <div class="switch"><span>显示标题底板</span><input id="titleCardPlateEnabled" type="checkbox" disabled></div>
+                  <div class="fieldhead"><span>底板不透明度</span><output id="titleCardPlateOpacityOut">90%</output></div>
+                  <input class="range" id="titleCardPlateOpacity" type="range" min="0" max="100" value="90" disabled>
+                </div>
+                <div class="title-card-image-panel">
+                  <h3>标题配图</h3>
+                  <button class="btn title-card-add-image" id="titleCardAddImage" type="button" disabled>＋ 添加配图</button>
+                  <div class="title-card-image-modes">
+                    <button class="btn" type="button" data-title-image-mode="left" disabled>左侧</button>
+                    <button class="btn" type="button" data-title-image-mode="background" disabled>铺作背景</button>
+                    <button class="btn" type="button" data-title-image-mode="right" disabled>右侧</button>
+                    <button class="btn" type="button" data-title-image-mode="free" disabled>自由拖动</button>
+                  </div>
+                  <div class="title-card-image-footer"><small id="titleCardImageStatus">可添加多张配图；选中图片后可在预览框自由拖动。</small><button class="btn" id="titleCardRemoveImage" type="button" disabled>移除当前配图</button></div>
+                </div>
+                <label class="title-fullscreen-toggle">
+                  <input id="titleFullscreenToggle" type="checkbox" disabled>
+                  <span><b>全屏铺满画面</b><small>自动适配 9:16 / 16:9；只作用于当前标题</small></span>
+                </label>
+                <div class="title-card-effect-grid">
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="small-card">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#111a23"/><circle cx="188" cy="16" r="44" fill="#293946" opacity=".52"/>
+                      <g class="demo-motion demo-slide-left"><rect x="14" y="17" width="174" height="49" rx="3" fill="#111923" fill-opacity=".88" stroke="#a38c5e" stroke-opacity=".65"/><line class="demo-rule" x1="24" y1="22" x2="164" y2="22" stroke="#d8bd81" stroke-width="1.4"/><line x1="24" y1="22" x2="24" y2="61" stroke="#d8bd81" stroke-width="2"/><text x="33" y="55" fill="#f5f1e8" font-size="11" font-family="Georgia,serif">A QUIET HEART</text></g>
+                    </svg>
+                    <b>左上章节线卡</b><small>细金线 · 左侧滑入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="lower-third">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#18242d"/><circle cx="42" cy="18" r="40" fill="#30414a" opacity=".42"/>
+                      <g class="demo-motion demo-rise"><rect x="9" y="43" width="202" height="31" fill="#0a1119" fill-opacity=".92"/><line class="demo-rule" x1="17" y1="43" x2="154" y2="43" stroke="#d8bd81" stroke-width="1.5"/><text x="18" y="58" fill="#f4f1e9" font-size="9" font-family="Georgia,serif">WHEN FAITH IS TESTED</text></g>
+                    </svg>
+                    <b>电影下三分之一</b><small>鎏金细线 · 向上浮入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="top-right">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#121c25"/><circle cx="40" cy="70" r="44" fill="#283843" opacity=".45"/>
+                      <g class="demo-motion demo-slide-right"><rect x="119" y="12" width="88" height="38" fill="#17232d" fill-opacity=".92" stroke="#d8bd81" stroke-width=".8"/><path d="M119 25V12h14 M193 12h14v13 M119 37v13h14 M193 50h14V37" fill="none" stroke="#e2ca92" stroke-width="1.5"/><line class="demo-rule" x1="145" y1="22" x2="181" y2="22" stroke="#d8bd81"/><text x="163" y="40" text-anchor="middle" fill="#f6f2e8" font-size="7.5" font-family="Georgia,serif">THE PROMISE</text></g>
+                    </svg>
+                    <b>右上章节签</b><small>角标细框 · 右侧滑入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="end-card">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#131b22"/><rect x="40" y="12" width="140" height="58" fill="#eee9df"/><line class="demo-rule" x1="69" y1="25" x2="151" y2="25" stroke="#9c8152" stroke-width="1"/><text class="demo-motion demo-fade" x="110" y="51" text-anchor="middle" fill="#24282a" font-size="10" font-family="Georgia,serif">REST IN GOD</text><line class="demo-rule" x1="69" y1="59" x2="151" y2="59" stroke="#9c8152" stroke-width="1"/>
+                    </svg>
+                    <b>片尾双线题卡</b><small>暖纸纹理 · 中心淡入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="full-frame">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#0d151e"/><rect x="10" y="9" width="200" height="64" fill="none" stroke="#9b8254" stroke-opacity=".72"/><path d="M10 24V9h20 M190 9h20v15 M10 58v15h20 M190 73h20V58" fill="none" stroke="#e0c98f" stroke-width="1.5"/><g class="demo-motion demo-zoom"><line class="demo-rule" x1="65" y1="29" x2="155" y2="29" stroke="#d8bd81" stroke-width="1"/><text x="110" y="57" text-anchor="middle" fill="#f5f2eb" font-size="12" font-family="Georgia,serif">BE STILL</text></g>
+                    </svg>
+                    <b>全屏电影片头</b><small>全画幅金线 · 柔和缩放</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="quote-rail">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#17222a"/><circle cx="190" cy="4" r="54" fill="#33434a" opacity=".4"/><g class="demo-motion demo-slide-left"><path class="demo-rule" d="M25 16v50" fill="none" stroke="#d9bd7e" stroke-width="2"/><text x="38" y="34" fill="#d9bd7e" font-family="Georgia,serif" font-size="23">“</text><text x="49" y="39" fill="#f4f0e7" font-family="Georgia,serif" font-size="9">A HEART AT REST</text><line x1="49" y1="60" x2="89" y2="60" stroke="#d9bd7e"/></g>
+                    </svg>
+                    <b>引言竖线标题</b><small>大引号 · 经文标记 · 左侧显现</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="chapter-band">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#121b22"/><circle cx="28" cy="70" r="52" fill="#35424a" opacity=".38"/><g class="demo-motion demo-rise"><rect x="15" y="22" width="190" height="43" rx="2" fill="#0b1219" fill-opacity=".88"/><path class="demo-rule" d="M15 22h190M15 65h122" fill="none" stroke="#d8bd81" stroke-width="1"/><path d="M27 31v25" stroke="#d8bd81" stroke-width="2"/><text x="36" y="52" fill="#f4f0e7" font-family="Georgia,serif" font-size="9">WHEN FAITH IS TESTED</text></g>
+                    </svg>
+                    <b>章节横幅</b><small>横向细框 · 经文分隔 · 上浮进入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="side-tag">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#17242d"/><circle cx="44" cy="16" r="43" fill="#45535a" opacity=".36"/><g class="demo-motion demo-slide-right"><rect x="111" y="20" width="97" height="42" rx="3" fill="#10171d" fill-opacity=".88" stroke="#52606a"/><path class="demo-rule" d="M111 20v42" stroke="#d8bd81" stroke-width="3"/><line class="demo-rule" x1="121" y1="24" x2="158" y2="24" stroke="#d8bd81" stroke-width=".8"/><text x="121" y="49" fill="#f5f1e8" font-family="Georgia,serif" font-size="8">THE QUIET WAY</text><line x1="121" y1="54" x2="158" y2="54" stroke="#d8bd81" stroke-width=".8"/></g>
+                    </svg>
+                    <b>侧边注释卡</b><small>细窄金边 · 右侧贴入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="serif-center">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#111920"/><circle cx="110" cy="41" r="58" fill="#25343c" opacity=".56"/><g class="demo-motion demo-fade"><line class="demo-rule" x1="72" y1="23" x2="148" y2="23" stroke="#cbb47f"/><text x="110" y="51" text-anchor="middle" fill="#f2eee6" font-family="Georgia,serif" font-size="12">WAIT ON THE LORD</text><line x1="91" y1="61" x2="129" y2="61" stroke="#cbb47f"/><path d="M110 58l3 3-3 3-3-3z" fill="#cbb47f"/></g>
+                    </svg>
+                    <b>居中衬线题字</b><small>上下分隔线 · 缓慢显影</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="editorial-card">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#151d22"/><rect x="42" y="10" width="136" height="62" rx="2" fill="#e9e1d2"/><path d="M42 10h136v62H42z" fill="none" stroke="#b5a57f" stroke-width=".6"/><g class="demo-motion demo-zoom"><path class="demo-rule" d="M57 19v43" stroke="#917a50" stroke-width="1.5"/><line class="demo-rule" x1="65" y1="19" x2="103" y2="19" stroke="#a48a58"/><text x="65" y="44" fill="#24282a" font-family="Georgia,serif" font-size="10">WHEN LIFE FEELS</text><text x="65" y="56" fill="#24282a" font-family="Georgia,serif" font-size="10">UNFAIR</text><line x1="65" y1="63" x2="101" y2="63" stroke="#a48a58"/></g>
+                    </svg>
+                    <b>编辑式纸卡</b><small>暖纸底色 · 侧边装饰 · 轻缩放</small>
+                  </button>
+                  <div class="title-card-section-label">常用解说标题 · 新增 10 款</div>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="speaker-lower-third">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#18242c"/><circle cx="44" cy="25" r="42" fill="#43515a" opacity=".35"/><g class="demo-motion demo-rise"><rect x="16" y="40" width="145" height="30" rx="3" fill="#10171d" fill-opacity=".94"/><path d="M16 43v24" stroke="#d8bd81" stroke-width="2"/><line class="demo-rule" x1="26" y1="52" x2="59" y2="52" stroke="#d8bd81"/><text x="26" y="64" fill="#f5f1e8" font-family="Georgia,serif" font-size="9">JAMES WILSON</text><line class="demo-rule" x1="164" y1="69" x2="195" y2="69" stroke="#d8bd81"/></g>
+                    </svg>
+                    <b>人物解说名牌</b><small>人物下三分之一 · 竖向金边</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="highlight-band">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#17232b"/><circle cx="183" cy="11" r="48" fill="#3c4a50" opacity=".35"/><g class="demo-motion demo-slide-left"><rect x="13" y="27" width="184" height="31" rx="2" fill="#0c1217" fill-opacity=".91"/><rect x="13" y="27" width="3" height="31" fill="#d8bd81"/><text x="25" y="47" fill="#f4f0e7" font-family="Georgia,serif" font-size="11">FAITH IN THE WAITING</text><path class="demo-rule" d="M25 53h70" stroke="#d8bd81" stroke-width="1"/></g>
+                    </svg>
+                    <b>重点强调条</b><small>深色横条 · 金色短划线</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="open-chapter">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#101820"/><g class="demo-motion demo-zoom"><path class="demo-rule" d="M31 25h158M31 57h158" stroke="#b99d66" stroke-width=".8"/><path d="M31 25h20M169 57h20" stroke="#eee0bb" stroke-width="1.5"/><text x="110" y="51" text-anchor="middle" fill="#f3efe6" font-family="Georgia,serif" font-size="10">THE WAY THROUGH</text></g>
+                    </svg>
+                    <b>章节开场题字</b><small>居中细框 · 缓慢放大</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="right-callout">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#14212a"/><circle cx="38" cy="70" r="48" fill="#384a52" opacity=".4"/><g class="demo-motion demo-slide-right"><path d="M105 19h97v43h-97z" fill="#0e151b" fill-opacity=".94" stroke="#627078"/><path d="M194 19h8v10M194 62h8V52" fill="none" stroke="#d8bd81"/><line class="demo-rule" x1="115" y1="30" x2="149" y2="30" stroke="#d8bd81"/><text x="115" y="50" fill="#f4f0e7" font-family="Georgia,serif" font-size="8">WHERE IS YOUR HOPE?</text><line class="demo-rule" x1="115" y1="56" x2="149" y2="56" stroke="#d8bd81"/></g>
+                    </svg>
+                    <b>右侧提问卡</b><small>问题提示 · 右侧滑入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="top-banner">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#19252d"/><circle cx="42" cy="65" r="47" fill="#3a4a51" opacity=".34"/><g class="demo-motion demo-rise"><rect x="0" y="10" width="220" height="31" fill="#0b1117" fill-opacity=".9"/><path class="demo-rule" d="M0 10h220M15 41h64" stroke="#d5bc83" stroke-width="1"/><path d="M15 16v19" stroke="#d5bc83" stroke-width="2"/><text x="25" y="30" fill="#f4f0e7" font-family="Georgia,serif" font-size="10">A WORD FOR TODAY</text></g>
+                    </svg>
+                    <b>顶部横幅标题</b><small>贴近画面上沿 · 轻柔上浮</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="quote-panel">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#141e25"/><rect x="24" y="12" width="172" height="58" rx="2" fill="#0c1319" fill-opacity=".82" stroke="#5a5548"/><g class="demo-motion demo-fade"><path class="demo-rule" d="M38 24h144M38 58h144" stroke="#cbb37d" stroke-width=".8"/><text x="110" y="42" text-anchor="middle" fill="#f4efe4" font-family="Georgia,serif" font-size="9">“BE STILL, AND KNOW”</text></g>
+                    </svg>
+                    <b>经文引言框</b><small>双层细框 · 柔和淡入</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="split-headline">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#101920"/><circle cx="110" cy="42" r="63" fill="#263740" opacity=".53"/><g class="demo-motion demo-zoom"><path class="demo-rule" d="M73 24h74M92 60h36" stroke="#c8ad73" stroke-width=".9"/><text x="110" y="52" text-anchor="middle" fill="#f4f0e7" font-family="Georgia,serif" font-size="10">WHERE WE STAND</text></g>
+                    </svg>
+                    <b>双线强调标题</b><small>居中主标题 · 细线分隔</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="outline-card">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#111a21"/><rect x="22" y="13" width="176" height="56" fill="#121b22" fill-opacity=".5" stroke="#8e7954" stroke-width=".7"/><path class="demo-rule" d="M22 30V13h20M178 13h20v17M22 52v17h20M178 69h20V52" fill="none" stroke="#dfc68d" stroke-width="1.8"/><g class="demo-motion demo-fade"><text x="110" y="53" text-anchor="middle" fill="#f4f0e7" font-family="Georgia,serif" font-size="10">YOU ARE NOT ALONE</text></g>
+                    </svg>
+                    <b>空心角框标题</b><small>四角描线 · 不遮挡背景</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="corner-marker">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#17232b"/><circle cx="45" cy="43" r="50" fill="#39484e" opacity=".3"/><g class="demo-motion demo-slide-left"><rect x="16" y="12" width="108" height="27" rx="2" fill="#0b1218" fill-opacity=".88"/><path class="demo-rule" d="M16 12v27M16 12h19" stroke="#d8bd81" stroke-width="2"/><text x="26" y="29" fill="#f4f0e7" font-family="Georgia,serif" font-size="8">EPISODE 04</text><line class="demo-rule" x1="18" y1="63" x2="51" y2="63" stroke="#c9bb97"/>
+                    </svg>
+                    <b>角落集数标签</b><small>左上小标签 · 细线展开</small>
+                  </button>
+                  <button class="btn title-card-effect" type="button" data-title-layout-preset="soft-end-card">
+                    <svg class="title-card-effect-preview" viewBox="0 0 220 82" aria-hidden="true">
+                      <rect width="220" height="82" fill="#0e151b"/><rect x="38" y="9" width="144" height="64" rx="3" fill="#e7e0d3"/><g class="demo-motion demo-fade"><path class="demo-rule" d="M71 23h78M85 60h50" stroke="#9b8254"/><text x="110" y="51" text-anchor="middle" fill="#25282a" font-family="Georgia,serif" font-size="9">REST IN PEACE</text></g>
+                    </svg>
+                    <b>柔和片尾卡</b><small>奶油纸色 · 片尾淡出</small>
+                  </button>
+                </div>
+                <p class="small">点击卡片会创建或更新当前标题，并在画面中即时预览；入场、出场和时长可在下方调整。</p>
+              </div>
               <div class="inspectsection">
                 <h3>入场与出场动画</h3>
                 <p class="small" id="animationHint">选中文字或图片后可套用；鼠标移入卡片即可预览。</p>

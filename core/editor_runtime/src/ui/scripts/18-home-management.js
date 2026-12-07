@@ -78,15 +78,17 @@
         const categories=[];
         if ($('homeCleanupCaches').checked) categories.push('caches');
         if ($('homeCleanupPackages').checked) categories.push('packages');
+        if ($('homeCleanupBackups').checked) categories.push('backups');
         const includeProjects=$('homeCleanupProjects').checked;
         if (!categories.length&&!includeProjects) { toast('请先选择要清理的内容'); return; }
         const projectItems=includeProjects?ticket.projects:[];
         const selectedLines=[];
         if (categories.includes('caches')) selectedLines.push('可再生缓存 '+ticket.categories.caches.count+' 个文件（'+cleanupSize(ticket.categories.caches.bytes)+'）');
         if (categories.includes('packages')) selectedLines.push('旧版本包和打包暂存 '+ticket.categories.packages.count+' 个文件（'+cleanupSize(ticket.categories.packages.bytes)+'）');
+        if (categories.includes('backups')) selectedLines.push('永久删除旧备份 '+ticket.categories.backups.count+' 个文件（'+cleanupSize(ticket.categories.backups.bytes)+'）');
         if (includeProjects) selectedLines.push('永久删除 '+projectItems.length+' 个工程及其媒体副本和自动保存历史');
         closeHomeCleanupModal();
-        askConfirm('将执行以下清理：\n\n'+selectedLines.join('\n')+'\n\n当前安装版、当前发布目录、登录资料、设置、凭据和源素材会保留。'+(includeProjects?'\n\n工程删除后无法恢复。':''),async () => {
+        askConfirm('将执行以下清理：\n\n'+selectedLines.join('\n')+'\n\n当前安装版、当前发布目录、登录资料、设置、凭据和源素材会保留。'+(includeProjects?'\n\n工程删除后无法恢复。':'')+(categories.includes('backups')?'\n\n已选中的旧备份删除后无法恢复。':''),async () => {
           homeCacheBusy=true;
           if (includeProjects) homeBusy=true;
           updateCacheButton('清理中…');
@@ -95,7 +97,7 @@
           try {
             if (categories.length) {
               try { cacheResult=await nativeCall('cleanSafeCache',{token:ticket.token,categories}); }
-              catch(error) { failures.push('缓存/旧包：'+error.message); }
+              catch(error) { failures.push('缓存/旧包/备份：'+error.message); }
             }
             if (includeProjects) {
               if (state.editorActive) {
@@ -113,7 +115,7 @@
               }
             }
             const parts=[];
-            if (cacheResult) parts.push('释放 '+cleanupSize(cacheResult.bytes)+'，移除缓存 '+cacheResult.cacheRemoved+' 个、旧包/暂存 '+cacheResult.packageRemoved+' 个');
+            if (cacheResult) parts.push('释放 '+cleanupSize(cacheResult.bytes)+'，移除缓存 '+cacheResult.cacheRemoved+' 个、旧包/暂存 '+cacheResult.packageRemoved+' 个、旧备份 '+cacheResult.backupRemoved+' 个');
             if (includeProjects) parts.push('永久删除工程 '+projectDeleted+' 个，后台清理 '+projectPending+' 个，失败 '+projectFailed+' 个');
             if (cacheResult?.skipped) parts.push('另有 '+cacheResult.skipped+' 个文件因正在使用或发生变化而跳过');
             if (cacheResult?.unreadableProjects) parts.push('有 '+cacheResult.unreadableProjects+' 个工程文件无法校验，相关预览缓存已跳过');
@@ -130,18 +132,18 @@
       $('homeCleanCache').onclick = async () => {
         if (homeCacheBusy || homeBusy) return;
         homeCacheBusy=true; updateCacheButton('统计中…');
-        toast('正在后台统计缓存、旧版本包和工程数据');
+        toast('正在后台统计缓存、旧版本包、旧备份和工程数据');
         try {
           const [result,projectResult]=await Promise.all([
             nativeCall('scanSafeCache'),
             nativeCall('queryProjects',{period:'all',idsOnly:true}),
           ]);
-          const categories=result.categories||{caches:{bytes:result.bytes||0,count:result.count||0},packages:{bytes:0,count:0}};
+          const categories=result.categories||{caches:{bytes:result.bytes||0,count:result.count||0},packages:{bytes:0,count:0},backups:{bytes:0,count:0}};
           const projects=Array.isArray(projectResult.selection)?projectResult.selection:[];
-          if (!categories.caches.count&&!categories.packages.count&&!projects.length) {
+          if (!categories.caches.count&&!categories.packages.count&&!categories.backups.count&&!projects.length) {
             toast(result.unreadableProjects
               ? '发现 '+result.unreadableProjects+' 个无法校验的工程文件，已跳过相关预览缓存；没有其他可安全清理的内容。'
-              : '没有可清理的旧包、过期缓存或工程');
+              : '没有可清理的旧备份、旧包、过期缓存或工程');
             return;
           }
           homeCacheTicket={...result,categories,projects};
@@ -157,6 +159,12 @@
           $('homeCleanupPackagesDetail').textContent=categories.packages.count
             ? categories.packages.count+' 个文件 · '+cleanupSize(categories.packages.bytes)+'（过期发布包和打包/诊断暂存；保留最新发布包与当前发布目录）'
             : '没有发现旧发布包或打包暂存';
+          const backupChoice=$('homeCleanupBackups');
+          backupChoice.checked=false;
+          backupChoice.disabled=categories.backups.count===0;
+          $('homeCleanupBackupsDetail').textContent=categories.backups.count
+            ? categories.backups.count+' 个文件 · '+cleanupSize(categories.backups.bytes)+'（主目录、视频、下载和打包归档中的旧备份；超过24小时）'
+            : '没有发现超过24小时的剪辑助手备份';
           const projectChoice=$('homeCleanupProjects');
           projectChoice.checked=false;
           projectChoice.disabled=projects.length===0;

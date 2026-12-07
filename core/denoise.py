@@ -240,8 +240,10 @@ def denoise_video(
                 if progress:
                     percent = int((chunk_index + 1) * 100 / chunk_count)
                     progress(f"降噪中 {percent}% · 声道 {channel + 1}/{actual_channels}")
+                # Align the model's STFT/lookahead latency before removing the
+                # warmup and neighboring context from each processed chunk.
                 denoiser_args = [
-                    str(denoiser), "--output-dir", str(enhanced_dir),
+                    str(denoiser), "--compensate-delay", "--output-dir", str(enhanced_dir),
                     "--atten-lim-db", str(attenuation_db),
                 ]
                 if strength >= 0.65:

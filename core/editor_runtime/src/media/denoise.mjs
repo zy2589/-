@@ -10,6 +10,12 @@ import { mediaBinary, supportRoot, forceKillProcess, run, escapeFilterPath, hasA
 
 const execFileAsync = promisify(execFile);
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+// Preserve source packet timing before converting audio to sample-only WAV/M4A.
+const TIMESTAMP_SYNC_FILTER = "aresample=async=1000:first_pts=0";
+
+function withTimestampSyncFilter(filter) {
+  return `${TIMESTAMP_SYNC_FILTER},${filter || "anull"}`;
+}
 
 const DENOISE_PRESETS = Object.freeze({
   balanced: {
@@ -657,7 +663,11 @@ export async function renderDemucsTrack(inputPath, strength = 0.85, outputPath, 
   if (options.time != null && options.duration != null) {
     ffmpegArgs.push("-ss", String(Math.max(0, Number(options.time))), "-t", String(Math.max(0.1, Number(options.duration))));
   }
-  ffmpegArgs.push("-i", inputPath, "-vn", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", rawWav);
+  ffmpegArgs.push(
+    "-i", inputPath,
+    "-af", TIMESTAMP_SYNC_FILTER,
+    "-vn", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", rawWav,
+  );
 
   try {
     await run(mediaBinary("ffmpeg"), ffmpegArgs);
@@ -739,7 +749,8 @@ export async function renderDeepFilterTrack(inputPath, strength = 0.8, outputPat
   const enhancedDir = path.join(tempDir, "enhanced");
   fs.mkdirSync(inputDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(enhancedDir, { recursive: true, mode: 0o700 });
-  const rawWav = path.join(inputDir, "input_48k.wav");
+  const timedWav = path.join(inputDir, "input_48k_timed.wav");
+  const rawWav = path.join(inputDir, "input_48k_preroll.wav");
 
   const parsedStrength = Number(strength);
   const amount = Math.max(0, Math.min(1, Number.isFinite(parsedStrength) ? parsedStrength : 0.8));
@@ -754,23 +765,58 @@ export async function renderDeepFilterTrack(inputPath, strength = 0.8, outputPat
   if (options.time != null && options.duration != null) {
     ffmpegArgs.push("-ss", String(Math.max(0, Number(options.time))), "-t", String(Math.max(0.1, Number(options.duration))));
   }
-  const startupFilter = startupFrames > 0
-    ? `[0:a]atrim=start_sample=0:end_sample=${startupFrames},asetpts=PTS-STARTPTS[context];[0:a]asetpts=PTS-STARTPTS[source];[context][source]concat=n=2:v=0:a=1[out]`
-    : "[0:a]asetpts=PTS-STARTPTS[out]";
-  ffmpegArgs.push("-i", inputPath, "-filter_complex", startupFilter, "-map", "[out]", "-vn", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", rawWav);
+  ffmpegArgs.push(
+    "-i", inputPath,
+    "-af", TIMESTAMP_SYNC_FILTER,
+    "-vn", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", timedWav,
+  );
 
   try {
     await run(mediaBinary("ffmpeg"), ffmpegArgs);
-    if (!fs.existsSync(rawWav) || fs.statSync(rawWav).size < 128) {
+    if (!fs.existsSync(timedWav) || fs.statSync(timedWav).size < 128) {
       throw new Error("48kHz 临时音频抽取失败");
+    }
+
+    let deepFilterInput = timedWav;
+    if (startupFrames > 0) {
+      const startupFilter =
+        `[0:a]atrim=start_sample=0:end_sample=${startupFrames},asetpts=PTS-STARTPTS[context];` +
+        `[0:a]asetpts=PTS-STARTPTS[source];[context][source]concat=n=2:v=0:a=1[out]`;
+      await run(mediaBinary("ffmpeg"), [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        timedWav,
+        "-filter_complex",
+        startupFilter,
+        "-map",
+        "[out]",
+        "-vn",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-c:a",
+        "pcm_s16le",
+        rawWav,
+      ]);
+      if (!fs.existsSync(rawWav) || fs.statSync(rawWav).size < 128) {
+        throw new Error("DeepFilterNet 预热音频生成失败");
+      }
+      deepFilterInput = rawWav;
     }
 
     // DeepFilterNet writes the enhanced file with the input basename.  Keep
     // input/output directories separate; using the same directory makes the
     // native CLI refuse to overwrite the source and silently leaves no result.
-    const deepFilterArgs = ["--output-dir", enhancedDir, "--atten-lim-db", String(attenDb)];
+    // The CLI output is delayed by STFT and model lookahead unless delay
+    // compensation is enabled. The preroll is removed below, so compensate
+    // the model latency first to keep the original first sample in the result.
+    const deepFilterArgs = ["--compensate-delay", "--output-dir", enhancedDir, "--atten-lim-db", String(attenDb)];
     if (amount >= 0.65) deepFilterArgs.push("--pf");
-    deepFilterArgs.push(rawWav);
+    deepFilterArgs.push(deepFilterInput);
     await run(bin, deepFilterArgs);
 
     // Locate the cleaned wav in the dedicated output directory.
@@ -884,7 +930,7 @@ export async function renderDenoisePreview(
   }
 
   // Graceful fallback / traditional filter graph
-  const filter = audioDenoiseFilter(resolvedConfig) || "anull";
+  const filter = withTimestampSyncFilter(audioDenoiseFilter(resolvedConfig));
   const previewArgs = (audioFilter) => [
     "-y",
     "-hide_banner",
@@ -910,7 +956,10 @@ export async function renderDenoisePreview(
   } catch (error) {
     console.warn("Denoise preview advanced filters failed; retrying stable chain:", error?.message);
     await fs.promises.unlink(outputPath).catch(() => {});
-    await run(mediaBinary("ffmpeg"), previewArgs(stableDenoiseFallbackFilter(strength)));
+    await run(
+      mediaBinary("ffmpeg"),
+      previewArgs(withTimestampSyncFilter(stableDenoiseFallbackFilter(strength))),
+    );
   }
   return outputPath;
 }
@@ -993,7 +1042,7 @@ export async function renderDenoisedTrack(
     directory,
     `.${path.basename(outputPath)}.${crypto.randomUUID()}.partial.m4a`,
   );
-  const filter = audioDenoiseFilter(resolvedConfig) || "anull";
+  const filter = withTimestampSyncFilter(audioDenoiseFilter(resolvedConfig));
   const trackArgs = (audioFilter) => [
     "-y",
     "-hide_banner",
@@ -1016,7 +1065,10 @@ export async function renderDenoisedTrack(
     } catch (error) {
       console.warn("Denoise track advanced filters failed; retrying stable chain:", error?.message);
       await fs.promises.unlink(temporary).catch(() => {});
-      await run(mediaBinary("ffmpeg"), trackArgs(stableDenoiseFallbackFilter(strength)));
+      await run(
+        mediaBinary("ffmpeg"),
+        trackArgs(withTimestampSyncFilter(stableDenoiseFallbackFilter(strength))),
+      );
     }
     const stat = await fs.promises.stat(temporary).catch(() => null);
     if (!stat?.isFile() || stat.size < 256)

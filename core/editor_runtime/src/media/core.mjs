@@ -42,8 +42,7 @@ export function escapeDrawtext(value) {
     .replace(/\\/g, "\\\\")
     .replace(/:/g, "\\:")
     .replace(/'/g, "’")
-    .replace(/%/g, "\\%")
-    .replace(/\n/g, " ");
+    .replace(/%/g, "\\%");
 }
 
 export function escapeFilterPath(value) {
@@ -647,6 +646,17 @@ export function cachedMediaPreview(inputPath, kind = "video") {
     fs.statSync(outputPath).size > 100
     ? outputPath
     : null;
+}
+
+export function removeCachedMediaPreview(inputPath, kind = "video") {
+  const outputPath = mediaPreviewPath(inputPath, kind);
+  if (!outputPath) return false;
+  try {
+    fs.rmSync(outputPath, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createMediaPreview(inputPath, kind = "video") {

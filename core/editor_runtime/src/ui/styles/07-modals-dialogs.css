@@ -26,6 +26,21 @@
       .dialog p {
         color: var(--muted);
       }
+      .confirm-option {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin-top: 14px;
+        color: #e0e3e6;
+        cursor: pointer;
+      }
+      .confirm-option[hidden] { display: none; }
+      .confirm-option input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--blue);
+      }
       .dialogactions {
         display: flex;
         justify-content: flex-end;

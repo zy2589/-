@@ -124,9 +124,17 @@ function persistedMediaItem(item, preserveWaveform = false) {
         toast("工程已保存");
       }
       async function openProject() {
+        if (state.exportPreparing) {
+          toast("导出任务正在准备，后台任务启动后即可切换工程");
+          return;
+        }
         try {
           const opened = unwrap(await window.native.openProject());
           if (!opened) return;
+          if (state.exportPreparing) {
+            toast("导出任务正在准备，后台任务启动后即可切换工程");
+            return;
+          }
           const d = opened.data;
           resetEditorState();
           Object.assign(state, d, {
@@ -312,10 +320,10 @@ function persistedMediaItem(item, preserveWaveform = false) {
         const modal = $("exportModal");
         if (!modal) return;
         modal.classList.add("on");
-        modal.classList.toggle("background-mode", !!state.exportJobId);
+        modal.classList.toggle("background-mode", !!(state.exportJobId || state.exportPreparing));
       }
       async function openExportSettings() {
-        if (state.exportJobId) {
+        if (state.exportJobId || state.exportPreparing) {
           showExportProgressPanel();
           return;
         }
@@ -510,13 +518,26 @@ function persistedMediaItem(item, preserveWaveform = false) {
           $("exportSizeText").textContent = `约 ${formatFileSize(bytes)}`;
         }
       }
+      function clearExportPreparation() {
+        state.exportPreparing = false;
+        state.exportPreparingProjectId = "";
+        $("cancelExport").disabled = false;
+        if (!state.exportJobId) $("cancelExport").textContent = "关闭";
+        updateExportProgressIndicator("", false);
+        $("backgroundExport").hidden = true;
+      }
       async function startAndWaitForExportJob(config, summary) {
+        const projectId = state.exportPreparingProjectId || state.projectId || "";
         const { jobId } = await nativeCall("startExport", config);
         state.exportJobId = jobId;
         state.exportBackend = String(jobId || "").startsWith("mlt_") ? "mlt" : "legacy";
-        state.exportProjectId = state.projectId || "";
+        state.exportProjectId = projectId;
+        state.exportPreparing = false;
+        state.exportPreparingProjectId = "";
         $("backgroundExport").hidden = false;
         $("exportModal").classList.add("background-mode");
+        $("cancelExport").disabled = false;
+        $("cancelExport").textContent = "取消导出";
         updateExportProgressIndicator("导出 0%");
         $("exportSummary").textContent = summary;
         $("exportBar").parentElement?.classList.add("waiting");
@@ -550,6 +571,8 @@ function persistedMediaItem(item, preserveWaveform = false) {
             state.exportJobId = "";
             state.exportBackend = "";
             state.exportProjectId = "";
+            state.exportPreparing = false;
+            state.exportPreparingProjectId = "";
             $("backgroundExport").hidden = true;
             updateExportProgressIndicator("导出完成");
             resetExportSpeed();
@@ -561,6 +584,8 @@ function persistedMediaItem(item, preserveWaveform = false) {
             state.exportJobId = "";
             state.exportBackend = "";
             state.exportProjectId = "";
+            state.exportPreparing = false;
+            state.exportPreparingProjectId = "";
             $("backgroundExport").hidden = true;
             updateExportProgressIndicator("导出已取消");
             resetExportSpeed();
@@ -886,12 +911,15 @@ function persistedMediaItem(item, preserveWaveform = false) {
         const chooseButton = $("exportSettingsConfirm"),
           originalChooseText = chooseButton.textContent;
         if (chooseButton.disabled) return;
+        if (state.exportPreparing || state.exportJobId) {
+          showExportProgressPanel();
+          return;
+        }
         try {
         showExportSettingsFeedback("");
         const exportSpeed = selectedExportSpeed();
-        if (!Number.isFinite(exportSpeed) || (exportSpeed !== 1 && (exportSpeed < 1.1 || exportSpeed > 2)) ||
-            ($("exportSpeedMode").value === "custom" && exportSpeed < 1.1))
-          return showExportSettingsFeedback("请输入 1.1～2.0 之间的导出倍速");
+        if (!Number.isFinite(exportSpeed) || exportSpeed <= 0)
+          return showExportSettingsFeedback("请输入大于 0 的有效导出倍速");
         const blocked = blockingScriptureOnTimeline();
         if (blocked.length) {
           const issue = blocked[0];
@@ -917,6 +945,13 @@ function persistedMediaItem(item, preserveWaveform = false) {
           }
           const candidateItems = [state.video, ...state.libraryAssets, ...state.videoLayers, ...state.images, ...state.audioAssets].filter(Boolean);
           const candidatePaths = [...new Set(candidateItems.flatMap((item) => [item.path, item.originalPath]).filter(Boolean))];
+          state.exportPreparing = true;
+          state.exportPreparingProjectId = state.projectId || "";
+          chooseButton.disabled = true;
+          showExportSettingsFeedback("正在准备导出任务；后台任务启动后即可切换工程标签。");
+          $("exportStatus").textContent = "正在准备导出任务；准备完成后即可切换工程标签。";
+          $("cancelExport").disabled = true;
+          updateExportProgressIndicator("准备导出…");
           const availability = captionOnly ? [] : await nativeCall("assetAvailability", candidatePaths);
           const availablePaths = new Set((availability || []).filter((item) => item.exists).map((item) => item.path));
           const linkedLibraryAsset = (item) => state.libraryAssets.find((asset) => asset.id && [item?.libraryId, item?.sourceMediaId, item?.id].includes(asset.id));
@@ -925,6 +960,9 @@ function persistedMediaItem(item, preserveWaveform = false) {
           const mainLibraryAsset = state.libraryAssets.find((asset) => asset.id && [state.video?.libraryId, state.video?.id].includes(asset.id));
           const mainSourcePath = resolvedPath(state.video) || resolvedPath(mainLibraryAsset);
           if (!captionOnly && hasMainTimeline && !mainSourcePath) {
+            clearExportPreparation();
+            chooseButton.disabled = false;
+            chooseButton.textContent = originalChooseText;
             showExportSettingsFeedback("主视频时间线的源文件找不到。请在素材区右键该视频，选择对应文件重新关联后再导出。");
             return;
           }
@@ -933,6 +971,9 @@ function persistedMediaItem(item, preserveWaveform = false) {
             ? (state.video?.path || "")
             : mainSourcePath || state.videoLayers.map(resolvedPath).find(Boolean) || "";
           if (!captionOnly && !exportSourcePath) {
+            clearExportPreparation();
+            chooseButton.disabled = false;
+            chooseButton.textContent = originalChooseText;
             showExportSettingsFeedback("工程里没有可读取的视频源。请重新关联时间线里的视频素材后再导出。");
             return;
           }
@@ -951,20 +992,27 @@ function persistedMediaItem(item, preserveWaveform = false) {
             `${$("exportName").value || "剪辑助手导出"}.${format}`,
             exportSourcePath,
           );
-          chooseButton.disabled = false;
-          chooseButton.textContent = originalChooseText;
           const output = typeof picked === "string" ? picked : picked?.path;
           if (!output) {
+            clearExportPreparation();
+            chooseButton.disabled = false;
+            chooseButton.textContent = originalChooseText;
+            $("cancelExport").disabled = false;
             showExportSettingsFeedback("已取消选择保存位置，可再次点击导出。");
             return;
           }
           if (picked?.autoSaved) {
+            clearExportPreparation();
+            chooseButton.disabled = false;
+            chooseButton.textContent = originalChooseText;
+            $("cancelExport").disabled = false;
             showExportSettingsFeedback('未能打开保存位置窗口，请重试选择位置。');
             return;
           }
           $("exportSettingsModal").classList.remove("on");
           $("exportModal").classList.add("on");
-          $("cancelExport").textContent = "取消导出";
+          $("cancelExport").disabled = true;
+          $("cancelExport").textContent = "准备中…";
           $("exportBar").style.width = "0";
           $("revealExport").style.display = "none";
           if (captionOnly) {
@@ -990,6 +1038,8 @@ function persistedMediaItem(item, preserveWaveform = false) {
               images: captionRasters,
               captionRasterDirectory: rendered.directory || "",
             };
+            chooseButton.disabled = false;
+            chooseButton.textContent = originalChooseText;
             await startAndWaitForExportJob(
               captionOnlyConfig,
               `${width}×${height} · ${fps} fps · MOV · ProRes 4444 透明通道 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`,
@@ -1241,6 +1291,8 @@ function persistedMediaItem(item, preserveWaveform = false) {
                 exitAnimation: x.exitAnimation || "",
                 enterDuration: x.enterDuration || 0.45,
                 exitDuration: x.exitDuration || 0.45,
+                titleCardId: x.titleCardId || "",
+                titleCardImageMode: x.titleCardImageMode || "",
               }),
             ),
               ...captionRasters,
@@ -1264,16 +1316,33 @@ function persistedMediaItem(item, preserveWaveform = false) {
             ),
             quality: "high",
           };
+          const mainAudioExpected = !noMainVideoSource &&
+            !!(state.video?.audioCodec || state.video?.playbackAudioUrl || mainAudioPath) &&
+            (config.mainAudioClips || []).some((clip) =>
+              !clip.muted && Number(clip.volume ?? 1) > 0 &&
+              config.trackVisibility?.[clip.trackId || "audio"] !== false,
+            );
+          const externalAudioExpected = (config.audioAssets || []).some((clip) =>
+            clip.path && Number(clip.end || 0) > Number(clip.start || 0) &&
+            !clip.muted && Number(clip.volume ?? 1) > 0 &&
+            config.trackVisibility?.[clip.trackId || "audio"] !== false,
+          );
+          config.requireAudioTrack = config.includeAudio !== false &&
+            (mainAudioExpected || externalAudioExpected);
           const summary = format === "mp3"
             ? `MP3 · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`
             : `${width}×${height} · ${fps} fps · ${$("exportCodec").selectedOptions[0].textContent} · ${bitrate} · ${$("exportColorSpace").selectedOptions[0].textContent} · ${formatTime(exportDuration / exportSpeed, false)} · ${exportSpeed} 倍速`;
+          chooseButton.disabled = false;
+          chooseButton.textContent = originalChooseText;
           await startAndWaitForExportJob(config, summary);
         } catch (e) {
+          clearExportPreparation();
           chooseButton.disabled = false;
           chooseButton.textContent = originalChooseText;
           state.exportJobId = "";
           state.exportBackend = "";
           state.exportProjectId = "";
+          $("cancelExport").disabled = false;
           resetExportSpeed();
           $("cancelExport").textContent = "关闭";
           $("exportStatus").textContent = e.message;
@@ -1398,10 +1467,11 @@ function persistedMediaItem(item, preserveWaveform = false) {
       $("confirmCancel").onclick = closeConfirm;
       $("confirmAccept").onclick = async () => {
         const action = confirmAction;
+        const optionChecked = $("confirmOptionCheckbox").checked;
         closeConfirm();
         if (!action) return;
         try {
-          await action();
+          await action({ optionChecked });
         } catch (error) {
           toast(error.message);
         }
@@ -1418,6 +1488,11 @@ function persistedMediaItem(item, preserveWaveform = false) {
         askConfirm(
           `确定永久删除工程“${item?.name || "未命名工程"}”？工程文件、媒体副本、自动保存历史和工程专属缓存都会删除，无法恢复。`,
           async () => {
+            if ((state.exportPreparing && state.exportPreparingProjectId === projectId) ||
+                (state.exportJobId && state.exportProjectId === projectId)) {
+              toast("该工程正在导出，导出结束后才能删除");
+              return;
+            }
             if (homeBusy) return;
             homeBusy = true;
             updateHomeSelection();
@@ -1603,8 +1678,8 @@ function persistedMediaItem(item, preserveWaveform = false) {
               ...(reviewIds.length>1 ? [
                 {label:'批量采用识别文案（'+reviewIds.length+' 个）',action:()=>batchReviewAction(reviewIds,'spoken')},
                 {label:'批量采用正确文案（'+reviewIds.length+' 个）',action:()=>batchReviewAction(reviewIds,'expected')},
-                {label:'批量删除对应紫色字幕（保留音视频）',danger:true,action:()=>batchReviewAction(reviewIds,'deleteCaptions')},
               ] : []),
+              {label:reviewIds.length>1?'删除所选复核块对应字幕（保留音视频）':'删除对应字幕（保留音视频）',danger:true,action:()=>batchReviewAction(reviewIds,'deleteCaptions')},
               ...(state.reviewCaptions.find(r => r.id === reviewId)?.type === 'repeat'
                 ? [{label:'删除重复片段（含字幕和音视频）',danger:true,action:()=>deleteRepeatedReview(reviewId)}] : []),
               { label: "试听这段", action: () => auditionReviewSegment(reviewId) },
@@ -1917,12 +1992,17 @@ function persistedMediaItem(item, preserveWaveform = false) {
       $("resetProject").onclick = () => {
         askConfirm(
           "确定重置整个工程？所有轨道、素材和参数都会清空，原素材会移入工程的重置历史目录。",
-          async () => {
-            const reset = await nativeCall("resetProject", state.projectId);
+          async ({ optionChecked: preserveScript } = {}) => {
+            const reset = await nativeCall("resetProject", {
+              projectId: state.projectId,
+              preserveScript,
+              script: preserveScript ? $("scriptText").value : "",
+            });
             await enterProject(reset);
-            toast("工程已恢复到初始状态");
+            toast(preserveScript ? "工程已重置，正确文案已保留" : "工程已恢复到初始状态");
           },
           "重置工程",
+          { optionLabel: "保留正确文案" },
         );
       };
       $("clearProjectCache").onclick = () => {
@@ -2068,6 +2148,9 @@ function persistedMediaItem(item, preserveWaveform = false) {
       if ($("previewFullscreen")) $("previewFullscreen").onclick = togglePreviewFullscreen;
       $("resolution").onchange = (e) => {
         [state.width, state.height] = e.target.value.split("x").map(Number);
-        updateFrameSize();
+        window.syncProjectRatioControls?.();
+        updateFrameSize(true);
+        renderAll();
+        queueAutosave();
       };
       

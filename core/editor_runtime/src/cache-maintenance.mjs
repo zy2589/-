@@ -2,6 +2,8 @@ import {readLargeJson} from './large-json-file.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { defaultDownloadsDirectory, defaultVideosDirectory } from './platform.mjs';
 
 const startedAt = Date.now();
 const tickets = new Map();
@@ -91,9 +93,10 @@ async function packageRoots(workspace) {
 }
 
 async function packageCandidates(workspace) {
-  if (!workspace) return {files:[],roots:[]};
+  if (!workspace) return {files:[],backups:[],roots:[]};
   const roots = await packageRoots(workspace);
   const files = [];
+  const backups = [];
   const cutoff=Math.min(startedAt,Date.now()-86400000);
   let latestArchiveVersion='';
   try {
@@ -104,24 +107,30 @@ async function packageCandidates(workspace) {
   for (const directory of roots) {
     await walk(directory, async file => {
       const stat = await fs.lstat(file);
-      if (stat.isFile() && stat.nlink === 1 && stat.mtimeMs<cutoff)
-        files.push({file,size:stat.size,mtimeMs:stat.mtimeMs,ino:stat.ino});
+      if (stat.isFile() && stat.nlink === 1 && stat.mtimeMs<cutoff) {
+        const item={file,size:stat.size,mtimeMs:stat.mtimeMs,ino:stat.ino};
+        (isAppBackupFile(file) ? backups : files).push(item);
+      }
     });
   }
   const release = path.join(workspace,'release');
   try {
     if (await noLinks(release)) {
       for (const entry of await fs.readdir(release,{withFileTypes:true})) {
-        if (!entry.isFile() || !/\.(?:zip|sha256)$/i.test(entry.name)) continue;
-        if (latestArchiveVersion && entry.name.includes(latestArchiveVersion)) continue;
+        if (!entry.isFile()) continue;
+        const isBackup = isAppBackupFile(entry.name);
+        if (!isBackup && !/\.(?:zip|sha256)$/i.test(entry.name)) continue;
+        if (!isBackup && latestArchiveVersion && entry.name.includes(latestArchiveVersion)) continue;
         const file = path.join(release,entry.name);
         const stat = await fs.lstat(file);
-        if (stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && stat.mtimeMs<cutoff)
-          files.push({file,size:stat.size,mtimeMs:stat.mtimeMs,ino:stat.ino});
+        if (stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && stat.mtimeMs<cutoff) {
+          const item={file,size:stat.size,mtimeMs:stat.mtimeMs,ino:stat.ino};
+          (isBackup ? backups : files).push(item);
+        }
       }
     }
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  return {files,roots};
+  return {files,backups,roots};
 }
 
 async function pythonBytecodeCandidates(workspace,cutoff) {
@@ -187,20 +196,54 @@ async function cacheCandidates(root,workspace='') {
 
 function sumBytes(files) { return files.reduce((sum,item)=>sum+item.size,0); }
 function category(files) { return {bytes:sumBytes(files),count:files.length}; }
+const isAppBackupFile = file => /\.(?:clipassistantbackup|quickcutbackup)(?:\.sha256)?$/i.test(path.basename(file));
+
+async function backupCandidates() {
+  const fallbackVideos = path.join(os.homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos');
+  const [downloads, videos] = await Promise.all([
+    defaultDownloadsDirectory().catch(() => path.join(os.homedir(), 'Downloads')),
+    defaultVideosDirectory().catch(() => fallbackVideos),
+  ]);
+  const resolvedRoots = [os.homedir(), videos, downloads]
+    .filter(Boolean).map(value => path.resolve(value));
+  const roots = [...new Map(resolvedRoots.map(value => [value.toLowerCase(), value])).values()];
+  const cutoff = Math.min(startedAt, Date.now() - 86400000);
+  const files = [];
+  const collect = async file => {
+    if (!isAppBackupFile(file)) return;
+    const stat = await fs.lstat(file);
+    if (stat.isFile() && stat.mtimeMs < cutoff && stat.nlink === 1)
+      files.push({file,size:stat.size,mtimeMs:stat.mtimeMs,ino:stat.ino});
+  };
+  for (const root of roots) {
+    try {
+      if (!await noLinks(root)) continue;
+      const entries = await fs.readdir(root, {withFileTypes:true});
+      for (const entry of entries) {
+        if (entry.isFile()) await collect(path.join(root, entry.name));
+      }
+    } catch (error) {
+      if (!['ENOENT','EACCES','EPERM'].includes(error.code)) throw error;
+    }
+  }
+  return files;
+}
 
 export async function scanSafeCache(root, workspaceHint = '') {
   const workspace=await validatedWorkspaceRoot(root,workspaceHint);
   const cache=await cacheCandidates(root,workspace);
   const packages = await packageCandidates(workspace);
+  const userBackups = await backupCandidates();
+  const backups = [...new Map([...packages.backups,...userBackups].map(item=>[normalized(item.file),item])).values()];
   const token = crypto.randomUUID();
   tickets.clear();
   tickets.set(token,{
-    root,workspaceRoot:workspace,cacheFiles:cache.files,packageFiles:packages.files,
+    root,workspaceRoot:workspace,cacheFiles:cache.files,packageFiles:packages.files,backupFiles:backups,
     packageRoots:packages.roots,unreadableProjects:cache.unreadableProjects,expires:Date.now()+300000,
   });
-  const categories = {caches:category(cache.files),packages:category(packages.files)};
-  return {token,bytes:categories.caches.bytes+categories.packages.bytes,
-    count:categories.caches.count+categories.packages.count,categories,
+  const categories = {caches:category(cache.files),packages:category(packages.files),backups:category(backups)};
+  return {token,bytes:categories.caches.bytes+categories.packages.bytes+categories.backups.bytes,
+    count:categories.caches.count+categories.packages.count+categories.backups.count,categories,
     unreadableProjects:cache.unreadableProjects};
 }
 
@@ -245,10 +288,11 @@ export async function cleanSafeCache(root,token,selectedCategories = ['caches'])
   const ticket = tickets.get(token); tickets.delete(token);
   if (!ticket || ticket.root !== root || ticket.expires < Date.now()) throw Error('统计已过期，请重新点击清理缓存');
   const selected = new Set(Array.isArray(selectedCategories) ? selectedCategories : ['caches']);
-  if ([...selected].some(name => !['caches','packages'].includes(name))) throw Error('清理类别无效，请重新扫描');
+  if ([...selected].some(name => !['caches','packages','backups'].includes(name))) throw Error('清理类别无效，请重新扫描');
 
   let cacheResult={bytes:0,removed:0,skipped:0};
   let packageResult={bytes:0,removed:0,skipped:0};
+  let backupResult={bytes:0,removed:0,skipped:0};
   if (selected.has('caches')) {
     const activity=activityVersion;
     const latest=await cacheCandidates(root,ticket.workspaceRoot);
@@ -260,12 +304,19 @@ export async function cleanSafeCache(root,token,selectedCategories = ['caches'])
     packageResult=await removeFiles(ticket.packageFiles,latest.files);
     await pruneEmptyDirectories(ticket.packageFiles,ticket.packageRoots);
   }
+  if (selected.has('backups')) {
+    const latestPackages=await packageCandidates(ticket.workspaceRoot);
+    const latestUserBackups=await backupCandidates();
+    const latest=[...new Map([...latestPackages.backups,...latestUserBackups].map(item=>[normalized(item.file),item])).values()];
+    backupResult=await removeFiles(ticket.backupFiles,latest);
+  }
   return {
-    bytes:cacheResult.bytes+packageResult.bytes,
-    removed:cacheResult.removed+packageResult.removed,
-    skipped:cacheResult.skipped+packageResult.skipped,
+    bytes:cacheResult.bytes+packageResult.bytes+backupResult.bytes,
+    removed:cacheResult.removed+packageResult.removed+backupResult.removed,
+    skipped:cacheResult.skipped+packageResult.skipped+backupResult.skipped,
     cacheBytes:cacheResult.bytes,cacheRemoved:cacheResult.removed,cacheSkipped:cacheResult.skipped,
     packageBytes:packageResult.bytes,packageRemoved:packageResult.removed,packageSkipped:packageResult.skipped,
+    backupBytes:backupResult.bytes,backupRemoved:backupResult.removed,backupSkipped:backupResult.skipped,
     unreadableProjects:cacheResult.unreadableProjects||0,
   };
 }

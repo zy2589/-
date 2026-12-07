@@ -2231,13 +2231,13 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
   job.progress = 1;
 }
 
-export function startAutoCaptionAnalysis({ inputPath, duration, captionLines = 1, script = "", forcedAlignment = false, proofread = undefined, sourceClips, alignmentOnly = false,forceRecognition = false,scriptLanguage = "" } = {}) {
+export function startAutoCaptionAnalysis({ inputPath, duration, captionLines = 1, script = "", forcedAlignment = false, proofread = undefined, sourceClips, alignmentOnly = false,forceRecognition = false,scriptLanguage = "", speechLanguage = "" } = {}) {
   if (!canTranscribe()) throw new Error("请先配置当前选择的听写引擎，与匹配文案使用相同设置。");
   if (!inputPath) throw new Error("请先导入视频或音频。");
   const id = crypto.randomUUID();
   const tempDir = fs.mkdtempSync(path.join(supportRoot(), "auto-caption-"));
   const settings = loadSpeechSettings();
-  const effectiveSpeechLanguage = resolveSpeechLanguage(script, settings.speechLanguage, scriptLanguage);
+  const effectiveSpeechLanguage = resolveSpeechLanguage(script, settings.speechLanguage, speechLanguage || scriptLanguage);
   assertSpeechModelSupportsLanguage(settings.engine, effectiveSpeechLanguage, settings.localModel);
   const engine = settings.engine;
   const audioPath = path.join(tempDir, engine === 'local' ? 'audio.wav' : 'audio.flac');

@@ -629,7 +629,7 @@
         }
         cleanupEmptyDynamicTracks();
       }
-      function deleteSelected(ripple = false, { record = true } = {}) {
+      function deleteSelected(ripple = false, { record = true, render = true, quiet = false } = {}) {
         console.log("[deleteSelected] ripple=", ripple, "selected=", state.selected, "selectedItems=", JSON.stringify(state.selectedItems));
         if (ripple && timelineGapSelection) {
           const selectedGap = selectedTimelineGapAt(
@@ -803,8 +803,8 @@
         if(hasCaptionText&&!keepsCaptionText&&!explicitlySelectedAllCaptions){
           state.undo.splice(undoLengthBefore);state.redo=redoBefore;
           applyHistoryState(JSON.parse(beforeDelete));
-          toast('此次删除会清空全部文案，已取消操作以保护工程');
-          return;
+          if (!quiet) toast('此次删除会清空全部文案，已取消操作以保护工程');
+          return false;
         }
         state.captions=mediaCaptionDeletion.captions;
         const archiveRecords=state.captionRecoveryArchive||[];
@@ -883,8 +883,9 @@
           ? { type: "video", id: "main" }
           : { type: "", id: "" };
         seekTimeline(Math.min(state.currentTime, state.duration));
-        renderAll();
-        toast(`已删除 ${selected.length} 个所选片段${selected.length < requested.length ? "；锁定轨道已跳过" : ""}${ripple ? "，并前移启用联动的轨道" : ""}`);
+        if (render) renderAll();
+        if (!quiet) toast(`已删除 ${selected.length} 个所选片段${selected.length < requested.length ? "；锁定轨道已跳过" : ""}${ripple ? "，并前移启用联动的轨道" : ""}`);
+        return true;
       }
       function shiftTracks(at, len) {
         rippleShiftAllTracks(state,at+len,-len);

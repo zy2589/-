@@ -190,7 +190,7 @@ function validateUiArtifacts({ combinedBody, combinedJs, fullHtml }) {
   const tabNav = inspector.match(/<nav\s+class="tabs">([\s\S]*?)<\/nav>/)?.[1] || '';
   const tabs = Array.from(tabNav.matchAll(/data-inspect="([^"]+)"/g), match => match[1]);
   requireBuildCheck(
-    tabs.join(',') === 'basic,splice,color,filter,audio',
+    tabs.join(',') === 'basic,splice,animation,color,filter,audio',
     `属性栏标签顺序或数量异常：${tabs.join(',') || '未找到标签'}`,
   );
   requireBuildCheck(
@@ -199,7 +199,7 @@ function validateUiArtifacts({ combinedBody, combinedJs, fullHtml }) {
   );
   requireBuildCheck(!/data-inspect="ai"|id="inspect-ai"/.test(inspector), '属性栏仍包含已移除的 AI 助手页面。');
 
-  for (const pane of ['basic', 'splice', 'color', 'audio']) {
+  for (const pane of ['basic', 'splice', 'animation', 'color', 'audio']) {
     requireBuildCheck(
       countMatches(inspector, new RegExp(`id="inspect-${pane}"`, 'g')) === 1,
       `属性栏缺少或重复 inspect-${pane} 页面。`,
@@ -442,7 +442,9 @@ function validateUiArtifacts({ combinedBody, combinedJs, fullHtml }) {
     '下载压缩要使用较高画质档、宽松来源码率上限，并保留源帧率。',
   );
   requireBuildCheck(
-    reviewScript.includes('planReviewCaptionDeletion(state.captions,selected') &&
+    reviewScript.includes('const deletionReviews=[...new Map(') &&
+      reviewScript.includes('selected.some(item=>sameProblem(review,item))') &&
+      reviewScript.includes('planReviewCaptionDeletion(state.captions,deletionReviews') &&
       reviewScript.includes('state.captions=deletion.captions') &&
       reviewScript.includes('ambiguousCaptionIds.size') &&
       !reviewScript.includes('state.captions=state.captions.filter(c=>!removed.has(c))') &&
@@ -597,7 +599,7 @@ function validateUiArtifacts({ combinedBody, combinedJs, fullHtml }) {
   requireBuildCheck(incompleteScopeDeletion.removedWords.length === 0 &&
       incompleteScopeDeletion.captions.length === mediaScopedCaptions.length,
     '音频源区间不完整时必须保留字幕，不能把缺失时间误当作零后扩大删除范围。');
-  const deleteSelectedStart=deleteScript.indexOf('      function deleteSelected(ripple = false, { record = true } = {}) {');
+  const deleteSelectedStart=deleteScript.indexOf('      function deleteSelected(ripple = false, { record = true, render = true, quiet = false } = {}) {');
   const deleteSelectedEnd=deleteScript.indexOf('      function shiftTracks(',deleteSelectedStart);
   requireBuildCheck(deleteSelectedStart>=0&&deleteSelectedEnd>deleteSelectedStart,
     '时间线删除入口缺失，无法运行字幕删除范围回归。');

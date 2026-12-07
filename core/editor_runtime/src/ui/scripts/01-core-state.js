@@ -456,6 +456,8 @@
         exportJobId: "",
         exportBackend: "",
         exportProjectId: "",
+        exportPreparing: false,
+        exportPreparingProjectId: "",
         layout: defaultStartupLayout(),
       };
       const captionStyleDefaults = Object.freeze({ ...state.captionStyle });
@@ -1118,16 +1120,15 @@
         { name: "纪录片细白字", category: "影视叙事", style: { fontFamily: "Times New Roman", fontSize: 46, fontWeight: 500, color: "#f4f2ed", highlight: "#f4f2ed", highlightEnabled: false, stroke: 1, strokeColor: "#161616", shadow: 4, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 7, shadowDistance: 3, backgroundEnabled: false, animation: "fade" } },
         { name: "悬疑红色关键词", category: "影视叙事", style: { fontFamily: "Microsoft YaHei", fontSize: 54, fontWeight: 800, color: "#e8e8e8", highlight: "#d8323d", highlightEnabled: true, stroke: 4, strokeColor: "#101010", shadow: 5, shadowColor: "#000000", shadowOpacity: .9, shadowBlur: 8, shadowDistance: 3, backgroundEnabled: false, animation: "karaoke" } },
         { name: "儿童彩糖卡片", category: "娱乐综艺", style: { fontFamily: "Microsoft YaHei", fontSize: 60, fontWeight: 900, color: "#ffffff", highlight: "#ffe35a", highlightEnabled: true, stroke: 5, strokeColor: "#5a3180", shadow: 4, shadowColor: "#2d1740", shadowOpacity: .7, shadowBlur: 4, shadowDistance: 4, backgroundEnabled: true, background: "#ed6eb2", backgroundOpacity: .88, backgroundMode: "block", backgroundWidth: 24, backgroundHeight: 12, radius: 22, animation: "line-pulse" } },
-        { name: "参考字幕 · 夫妻口播白字黑边", category: "参考视频效果", style: { fontFamily: "Arial Black", fontSize: 70, fontWeight: 900, textCase: "upper", color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, highlightScale: 1, stroke: 4, strokeColor: "#080808", shadow: 0, backgroundEnabled: false, animation: "fade", captionYRatio: 0.60, captionLines: 2 } },
-        { name: "参考字幕 · 赛事荧光绿重点", category: "参考视频效果", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, textCase: "upper", color: "#ffffff", highlight: "#39f21d", highlightEnabled: true, highlightScale: 1.14, keywordMode: true, stroke: 4, strokeColor: "#080808", shadow: 0, backgroundEnabled: false, animation: "fade", captionYRatio: 0.29, captionLines: 2 } },
         { name: "参考字幕 · 活动亮黄重点", category: "参考视频效果", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, textCase: "upper", color: "#ffffff", highlight: "#ffe52b", highlightEnabled: true, highlightScale: 1.14, keywordMode: true, stroke: 4, strokeColor: "#080808", shadow: 0, backgroundEnabled: false, animation: "fade", captionYRatio: 0.29, captionLines: 2 } },
-        { name: "参考字幕 · 祷告白字轻影", category: "参考视频效果", style: { fontFamily: "Arial", fontSize: 52, fontWeight: 600, textCase: "none", color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, highlightScale: 1, stroke: 0, strokeColor: "#000000", shadow: 2, shadowColor: "#000000", shadowOpacity: .64, shadowBlur: 4, shadowDistance: 2, backgroundEnabled: false, animation: "fade", captionYRatio: 0.82, captionLines: 2 } },
       ];
       // Add the screenshot-derived Opus and Descript catalogue while removing
       // only built-in duplicates. User-saved custom presets are stored separately.
       const screenshotPresets = window.ClipAssistantCaptionEffects?.screenshotCaptionPresets || [];
       const normalizePresetName = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9\p{L}]+/gu, "");
-      const presetVisualKey = (style = {}) => JSON.stringify([
+      // Keep the existing screenshot catalogue membership stable. This key is
+      // used only to decide which screenshot presets were already represented.
+      const legacyPresetVisualKey = (style = {}) => JSON.stringify([
         String(style.fontFamily || "Arial").toLowerCase().replace(/[\s_-]+/g, ""),
         Number(style.fontWeight || 700), !!style.fontItalic, style.textCase || "none",
         String(style.color || "#ffffff").toLowerCase(), String(style.highlight || "#ffe14c").toLowerCase(),
@@ -1137,8 +1138,19 @@
         !!(style.wordBox || style.highlightStyle === "block" || style.animation === "word-pill"),
         String(style.activeTextColor || "#ffffff").toLowerCase(), Number(style.wordBoxRadius ?? 6),
       ]);
+      const presetFunctionFields = [
+        "animation", "animationDuration", "highlightEnabled", "highlightStyle", "wordBox",
+        "keywordMode", "textCase", "captionLines", "autoFitCaption", "captionHidden",
+        "backgroundEnabled", "backgroundMode", "backgroundWidth", "backgroundHeight",
+        "radius", "captionYRatio", "lineHeight",
+      ];
+      const presetFunctionKey = (style = {}) => JSON.stringify(Object.fromEntries(
+        presetFunctionFields.filter(key => style[key] !== undefined).map(key => [key, style[key]]),
+      ));
+      // Keep the current built-in catalogue stable while importing screenshot
+      // presets. User-saved custom presets are stored and rendered separately.
       const presetNames = new Set(presets.map((preset) => normalizePresetName(preset.name)));
-      const presetVisualKeys = new Set(presets.map((preset) => presetVisualKey(preset.style)));
+      const legacyPresetVisualKeys = new Set(presets.map(preset => legacyPresetVisualKey(preset.style)));
       for (const sourcePreset of screenshotPresets) {
         if (!sourcePreset?.name || !sourcePreset.style) continue;
         if (sourcePreset.name === "没有字幕") continue;
@@ -1151,17 +1163,30 @@
             color: "#ffffff", highlight: "#ff42d7", highlightStyle: "text", wordBox: false,
             activeTextColor: "#ffffff", textCase: "none", animation: "karaoke", backgroundEnabled: false, stroke: 0 };
         }
-        const visualKey = presetVisualKey(style);
-        if (presetVisualKeys.has(visualKey)) continue;
+        const legacyVisualKey = legacyPresetVisualKey(style);
+        if (legacyPresetVisualKeys.has(legacyVisualKey)) continue;
+        style = { ...style, highlightStyle: style.highlightStyle || (style.wordBox ? "block" : "text") };
         const isOpus = String(sourcePreset.category || "").startsWith("Opus");
         presets.push({
           name: sourcePreset.name,
           category: isOpus ? "Opus 灵感" : "Descript 灵感",
-          style: { ...style, highlightStyle: style.highlightStyle || (style.wordBox ? "block" : "text") },
+          style,
         });
         presetNames.add(nameKey);
-        presetVisualKeys.add(visualKey);
+        legacyPresetVisualKeys.add(legacyVisualKey);
       }
+      // Across every built-in category, keep one representative for each
+      // animation/layout function. Font, color, weight, outline, shadow, and
+      // glow variants do not create a second functional preset. Custom templates
+      // never enter this array and are therefore unaffected.
+      const seenBuiltInFunctions = new Set();
+      const uniqueBuiltInPresets = presets.filter(preset => {
+        const key = presetFunctionKey(preset.style);
+        if (seenBuiltInFunctions.has(key)) return false;
+        seenBuiltInFunctions.add(key);
+        return true;
+      });
+      presets.splice(0, presets.length, ...uniqueBuiltInPresets);
       presets.sort((left, right) => Number(right.category === "参考视频效果") - Number(left.category === "参考视频效果"));
       const captionAnimations = [
         ["卡拉OK高亮", "karaoke"],
@@ -1243,16 +1268,22 @@
         box.textContent = `剪辑助手启动异常：${message}\n请重新打开软件；如果仍然出现，请把这条提示截图发给我。`;
         box.classList.add("on");
       }
-      function askConfirm(message, action, title = "请确认") {
+      function askConfirm(message, action, title = "请确认", options = {}) {
         $('confirmAccept').textContent = '确认';
         $("confirmTitle").textContent = title;
         $("confirmMessage").textContent = message;
+        const optionLabel = String(options.optionLabel || "");
+        $("confirmOptionLabel").textContent = optionLabel;
+        $("confirmOptionCheckbox").checked = options.optionChecked === true;
+        $("confirmOptionRow").hidden = !optionLabel;
         confirmAction = action;
         $("confirmModal").classList.add("on");
         $("confirmAccept").focus();
       }
       function closeConfirm() {
         confirmAction = null;
+        $("confirmOptionRow").hidden = true;
+        $("confirmOptionCheckbox").checked = false;
         $("confirmModal").classList.remove("on");
       }
       function openRenameProjectDialog(currentName = "未命名工程", options = {}) {
@@ -1440,6 +1471,7 @@
           video: null,
           videoLayers: [],
           libraryAssets: [],
+          selectedLibraryAssetId: "",
           hiddenLibraryPaths: [],
           audioAssets: [],
           images: [],
@@ -1607,6 +1639,8 @@
           exportJobId: state.exportJobId || "",
           exportBackend: state.exportBackend || "",
           exportProjectId: state.exportProjectId || "",
+          exportPreparing: !!state.exportPreparing,
+          exportPreparingProjectId: state.exportPreparingProjectId || "",
           layout: defaultStartupLayout(),
         });
         $("video").removeAttribute("src");
@@ -1708,6 +1742,10 @@
         return true;
       }
       async function enterProject(record) {
+        if (state.exportPreparing) {
+          toast("导出任务正在准备，后台任务启动后即可切换工程标签");
+          return false;
+        }
         state.initializing = true;
         resetEditorState();
         const data = record.data || record,
@@ -1904,6 +1942,7 @@
             resolution.add(new Option(`${savedWidth}×${savedHeight}`, savedResolution));
           resolution.value = savedResolution;
         }
+        window.syncProjectRatioControls?.();
         $("home").classList.add("hidden");
         $("app").classList.add("active");
         state.initializing = false;
@@ -2156,6 +2195,10 @@
         }
       }
       async function backToHome() {
+        if (state.exportPreparing) {
+          toast("导出任务正在准备，后台任务启动后即可切换界面");
+          return;
+        }
         const coverRequest = state.video?.path && state.projectId
           ? {
               projectId: state.projectId,
@@ -2173,6 +2216,10 @@
         // Persist the project before touching media or releasing editor state.
         // If save fails, keep the editor open so the user can retry.
         await flushAutoSave();
+        if (state.exportPreparing) {
+          toast("导出任务正在准备，后台任务启动后即可切换界面");
+          return;
+        }
         unloadEditorMedia();
         state.editorActive = false;
         state.initializing = false;
