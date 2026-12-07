@@ -50,6 +50,7 @@ import { buildAudioExportGraph, appendMainClipAudioFilters, appendExternalAudio,
 import { normalizeAudioFxRack } from "../audio-fx.mjs";
 import { isDarwin, isWindows } from "../platform.mjs";
 import { compileTimelineManifest, assertValidTimelineManifest } from "./timeline-manifest.mjs";
+import { sanitizeFfmpegColor } from "../security.mjs";
 import "../ui/scripts/00-title-card-layout.js";
 
 const execFileAsync = promisify(execFile);
@@ -878,13 +879,17 @@ export function buildExportGraph(config, info) {
     for (const text of items || []) {
       if (!inputLabel) layer += 1;
       const rawStyle = text.style || {};
+      const textColor = sanitizeFfmpegColor(rawStyle.color, "white");
+      const backgroundColor = sanitizeFfmpegColor(rawStyle.background, "#101820");
+      const shadowColor = sanitizeFfmpegColor(rawStyle.shadowColor, "black");
+      const strokeColor = sanitizeFfmpegColor(rawStyle.strokeColor, "black");
       const titleFullscreen = !!text.titleFullscreen;
       const titleHasCard = !!text.titleLayoutPreset && !titleFullscreen;
       const style = titleHasCard && rawStyle.backgroundEnabled === false
         ? {
             ...rawStyle,
             backgroundEnabled: true,
-            background: rawStyle.background || "#101820",
+            background: backgroundColor,
             backgroundOpacity: rawStyle.backgroundOpacity ?? 0.9,
             backgroundMode: "block",
             backgroundFitText: true,
@@ -898,7 +903,7 @@ export function buildExportGraph(config, info) {
       const accentBackdrop = String(titleFullscreen
         ? text.titleFullscreenBackgroundColor || "#0b121b"
         : style.backgroundEnabled
-          ? style.background || "#101820"
+          ? backgroundColor
           : "#101820");
       const accentMatch = accentBackdrop.match(/^#([0-9a-f]{6})$/i);
       const accentLuminance = accentMatch
@@ -917,7 +922,7 @@ export function buildExportGraph(config, info) {
       let backgroundPaddingY = Math.max(0, Number(style.backgroundHeight ?? style.padding ?? 14) * textScale);
       const backgroundEnabled = !titleFullscreen && (style.backgroundEnabled || titleHasCard);
       const background = backgroundEnabled
-        ? `:box=1:boxcolor=${style.background || "#101820"}@${Math.max(0, Math.min(1, Number(style.backgroundOpacity ?? (titleHasCard ? 0.9 : 0.7)))).toFixed(2)}:boxborderw=${Math.round(backgroundPaddingY)}|${Math.round(backgroundPaddingX)}`
+        ? `:box=1:boxcolor=${backgroundColor}@${Math.max(0, Math.min(1, Number(style.backgroundOpacity ?? (titleHasCard ? 0.9 : 0.7)))).toFixed(2)}:boxborderw=${Math.round(backgroundPaddingY)}|${Math.round(backgroundPaddingX)}`
         : "";
       const shadowDistance = Number(style.shadowDistance ?? style.shadow ?? 0),
         shadowAngle = (Number(style.shadowAngle ?? 45) * Math.PI) / 180,
@@ -926,11 +931,11 @@ export function buildExportGraph(config, info) {
       const shadow =
         Number(style.shadowOpacity ?? 0.8) > 0 &&
         Number(style.shadowBlur ?? style.shadow ?? 0) > 0
-          ? `:shadowx=${shadowX}:shadowy=${shadowY}:shadowcolor=${style.shadowColor || "black"}@${Math.max(0, Math.min(1, Number(style.shadowOpacity ?? 0.8))).toFixed(2)}`
+          ? `:shadowx=${shadowX}:shadowy=${shadowY}:shadowcolor=${shadowColor}@${Math.max(0, Math.min(1, Number(style.shadowOpacity ?? 0.8))).toFixed(2)}`
           : "";
       const border =
         Number(style.stroke || 0) > 0
-          ? `:borderw=${Math.round(Number(style.stroke || 2) * textScale)}:bordercolor=${style.strokeColor || "black"}`
+          ? `:borderw=${Math.round(Number(style.stroke || 2) * textScale)}:bordercolor=${strokeColor}`
           : "";
       const eyebrow = String(text.titleEyebrow || "");
       const titleBoxWidth = Math.max(80, Math.round(Number(text.width || width * 0.72) * textScale));
@@ -1015,7 +1020,7 @@ export function buildExportGraph(config, info) {
       const decoX = animatedPosition(text, "x", `(iw-${boxWidth})/2+${Math.round(Number(text.x || 0))}`, titleMotionDistance);
       const decoY = animatedPosition(text, "y", `(ih-${boxHeight})/2+${Math.round(Number(text.y || 0))}`, titleMotionDistance);
       const cardPlateDraw = titleHasCard
-        ? `drawbox=x='${decoX}':y='${decoY}':w=${titleBoxWidth}:h=${boxHeight}:color=${style.background || "#101820"}@${Math.max(0, Math.min(1, Number(style.backgroundOpacity ?? 0.9))).toFixed(2)}:t=fill:enable='${enable}',`
+        ? `drawbox=x='${decoX}':y='${decoY}':w=${titleBoxWidth}:h=${boxHeight}:color=${backgroundColor}@${Math.max(0, Math.min(1, Number(style.backgroundOpacity ?? 0.9))).toFixed(2)}:t=fill:enable='${enable}',`
         : "";
       const drawBox = (x, y, w, h, lineWidth = thickness, opacity = 1, color = accentColor) =>
         `drawbox=x='${x}':y='${y}':w=${w}:h=${h}:color=${color}@${opacity.toFixed(2)}:t=${lineWidth}:enable='${enable}',`;
@@ -1202,7 +1207,7 @@ export function buildExportGraph(config, info) {
       const eyebrowDraw = eyebrow
         ? `drawtext=text='${escapeDrawtext(eyebrow)}'${fontFile}:fontsize=${eyebrowFontSize}:fontcolor=${accentColor}:alpha='${alpha}':x='${eyebrowX}':y='${eyebrowY}':enable='${enable}',`
         : "";
-      const draw = `${fullFrameDraw}${cardPlateDraw}${backgroundDraw}${eyebrowBackgroundDraw}${decorationDraw}${quoteGlyphDraw}${eyebrowDraw}drawtext=text='${escapeDrawtext(content)}'${fontFile}:fontsize=${Math.round(effectiveFontSize)}:line_spacing=${lineSpacing}:fontcolor=${style.color || "white"}:alpha='${alpha}':x='${animatedX}':y='${animatedY}'${shadow}${border}:enable='${enable}'`;
+      const draw = `${fullFrameDraw}${cardPlateDraw}${backgroundDraw}${eyebrowBackgroundDraw}${decorationDraw}${quoteGlyphDraw}${eyebrowDraw}drawtext=text='${escapeDrawtext(content)}'${fontFile}:fontsize=${Math.round(effectiveFontSize)}:line_spacing=${lineSpacing}:fontcolor=${textColor}:alpha='${alpha}':x='${animatedX}':y='${animatedY}'${shadow}${border}:enable='${enable}'`;
       const outputLabel = inputLabel ? `[compoundtext${namespace}_${itemIndex++}]` : `[layer${layer}]`;
       graph.push(`${currentLabel}${draw}${outputLabel}`);
       currentLabel = outputLabel;

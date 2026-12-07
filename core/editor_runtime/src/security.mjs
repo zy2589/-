@@ -60,6 +60,29 @@ export function sanitizeUploadName(value) {
   return `${base}${extension}`;
 }
 
+const FFMPEG_COLOR_NAMES = new Set([
+  'black', 'white', 'red', 'green', 'blue', 'yellow', 'cyan', 'magenta',
+  'gray', 'grey', 'orange', 'pink', 'purple', 'brown', 'navy', 'teal',
+  'olive', 'lime', 'aqua', 'fuchsia', 'silver', 'maroon',
+]);
+
+// Project files can be imported from other people. Keep user-selected colors
+// from becoming filter-graph syntax when they are passed to FFmpeg.
+export function sanitizeFfmpegColor(value, fallback = '#ffffff') {
+  const candidate = String(value ?? '').trim();
+  if (/^#[0-9a-f]{6}$/i.test(candidate)) return candidate;
+  const shortHex = candidate.match(/^#([0-9a-f]{3})$/i)?.[1];
+  if (shortHex) return `#${[...shortHex].map((digit) => digit + digit).join('')}`;
+  const named = candidate.toLowerCase();
+  if (FFMPEG_COLOR_NAMES.has(named)) return named;
+  const safeFallback = String(fallback ?? '').trim();
+  if (/^#[0-9a-f]{6}$/i.test(safeFallback)) return safeFallback;
+  const shortFallback = safeFallback.match(/^#([0-9a-f]{3})$/i)?.[1];
+  if (shortFallback) return `#${[...shortFallback].map((digit) => digit + digit).join('')}`;
+  const fallbackName = safeFallback.toLowerCase();
+  return FFMPEG_COLOR_NAMES.has(fallbackName) ? fallbackName : '#ffffff';
+}
+
 export function assertNotSecret(file, supportRoot) {
   const target = fs.realpathSync(file).toLowerCase();
   const canonicalSupportRoot = fs.realpathSync(supportRoot);

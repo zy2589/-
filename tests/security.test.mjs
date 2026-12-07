@@ -10,6 +10,7 @@ import {
   contentSecurityPolicy,
   assertNotSecret,
   sanitizeUploadName,
+  sanitizeFfmpegColor,
   validateRequestFraming,
   writeRaster,
 } from "../core/editor_runtime/src/security.mjs";
@@ -19,6 +20,15 @@ test("SVG paint accepts only simple hex colors", () => {
   assert.equal(sanitizeSvgPaint("#abc"), "#abc");
   assert.equal(sanitizeSvgPaint('red" onload="alert(1)'), "#68A9A2");
   assert.equal(sanitizeSvgPaint("url(https://example.invalid/p.svg#x)"), "#68A9A2");
+});
+
+test("FFmpeg filter colors reject filter-graph syntax from imported project styles", () => {
+  assert.equal(sanitizeFfmpegColor("#E7E0D3"), "#E7E0D3");
+  assert.equal(sanitizeFfmpegColor("#abc"), "#aabbcc");
+  assert.equal(sanitizeFfmpegColor("white"), "white");
+  assert.equal(sanitizeFfmpegColor("red,drawtext=textfile=/secret.txt"), "#ffffff");
+  assert.equal(sanitizeFfmpegColor("#fff:enable=1"), "#ffffff");
+  assert.equal(sanitizeFfmpegColor("blue", "invalid,filter"), "blue");
 });
 
 test("inline page scripts require a fresh nonce and handlers are blocked", () => {
