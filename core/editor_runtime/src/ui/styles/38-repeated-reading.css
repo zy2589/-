@@ -1,0 +1,7 @@
+.repeated-reading-dialog{max-width:680px}
+.repeat-list{display:grid;gap:8px;max-height:54vh;overflow:auto}
+.repeat-hit{padding:11px;border:1px solid var(--line);border-left:3px solid #6cbcff;border-radius:6px;background:#12161c}
+.repeat-hit p{margin:5px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.repeat-hit .row{flex-wrap:wrap;gap:6px}
+.clip.review.repeat-detected{background:rgba(29,99,168,.55);border:1px dashed #6cbcff}
+.clip.review.repeat-detected .trim-handle{display:none}

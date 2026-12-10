@@ -111,6 +111,24 @@ export function captionReviewDiffers(spoken, expected) {
  return !left.some(a=>right.some(b=>a.length===b.length && a.every((word,index)=>
    word===b[index] || [...captionWordRoots(word)].some(root=>captionWordRoots(b[index]).has(root)))));
 }
+// Inflection-only differences (especially tense and singular/plural) describe
+// what the speaker actually said. Keep the ASR form for captions while still
+// treating the words as aligned to the supplied manuscript.
+export function captionInflectionEquivalent(spoken, expected) {
+ if (!captionTextDiffers(spoken,expected)) return false;
+ const tokenize=value=>captionComparisonKey(value).match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)||[];
+ const left=tokenize(spoken),right=tokenize(expected);
+ if (!left.length || left.length!==right.length) return false;
+ let changed=false;
+ for (let index=0;index<left.length;index++) {
+  if (left[index]===right[index]) continue;
+  if (/['’]/.test(left[index]+right[index])) return false;
+  const leftRoots=captionWordRoots(left[index]),rightRoots=captionWordRoots(right[index]);
+  if (![...leftRoots].some(root=>rightRoots.has(root))) return false;
+  changed=true;
+ }
+ return changed;
+}
 // Compare digit-by-digit or cardinal readings only inside an explicit citation
 // supplied by the reference. Keep its chapter, verse, range and surrounding prose.
 export function captionScriptureEquivalent(spoken, expected) {
@@ -149,6 +167,7 @@ export function correctContractionCaptionWords(words, issues = []) {
   result=result.filter(w=>w===first || !selected.includes(w));resolved.push(id);
  }
  for (const word of result) {
+  if (word.semanticVariant) continue;
   const expected=word.referenceExpected || word.expectedDisplay;
   if (word.userKept || word.reviewDismissed || word.matchType==='edited' || !equivalent(word.originalDisplay || word.display,expected)) continue;
   if(word.issueId)resolved.push(word.issueId);

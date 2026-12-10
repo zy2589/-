@@ -154,9 +154,87 @@ function rulerTickPlan(zoom) {
       }
       function setTrackLabelDensity(label, height) {
         if (!label) return;
-        const rowHeight = Math.max(56, Number(height) || 68);
+        const numericHeight = Number(height);
+        const rowHeight = Math.max(1, Number.isFinite(numericHeight) ? numericHeight : 68);
         label.classList.toggle("track-compact", rowHeight < 68);
+        label.classList.toggle("track-ultra-compact", rowHeight < 42);
         label.classList.toggle("track-roomy", rowHeight >= 108);
+      }
+      let timelineFitObserver = null;
+      let timelineFitFrame = 0;
+      let timelineFitResizeFallback = false;
+      function scheduleTimelineTrackFit() {
+        if (timelineFitFrame) return;
+        timelineFitFrame = requestAnimationFrame(() => {
+          timelineFitFrame = 0;
+          fitTimelineTrackHeights();
+        });
+      }
+      function observeTimelineFitContainers() {
+        const scroll = $("timelineScroll"), labels = $("trackLabels");
+        if (typeof ResizeObserver === "undefined") {
+          if (!timelineFitResizeFallback) {
+            timelineFitResizeFallback = true;
+            window.addEventListener("resize", scheduleTimelineTrackFit, { passive: true });
+          }
+          return;
+        }
+        timelineFitObserver ||= new ResizeObserver(scheduleTimelineTrackFit);
+        if (scroll) timelineFitObserver.observe(scroll);
+        if (labels) timelineFitObserver.observe(labels);
+      }
+      function fitTimelineTrackHeights() {
+        const scroll = $("timelineScroll"), labels = $("trackLabels"), content = $("timelineContent");
+        if (!scroll || !labels || !content) return;
+        const available = Math.max(0, Math.floor(Math.min(scroll.clientHeight, labels.clientHeight)));
+        if (!available) return;
+        const entries = (state.trackOrder || []).map((key) => {
+          const escapedKey = CSS.escape(String(key));
+          const row = content.querySelector(`.trackrow[data-track-key="${escapedKey}"]`);
+          const label = labels.querySelector(`.tracklabel[data-track-key="${escapedKey}"]`);
+          const preferred = Number(row?.dataset.preferredHeight || label?.dataset.preferredHeight || state.trackHeights?.[key] || 68);
+          return { row, label, preferred: Math.max(1, Number.isFinite(preferred) ? preferred : 68), laneCount: Math.max(1, Number(row?.dataset.laneCount) || 1) };
+        }).filter((entry) => entry.row && entry.label);
+        content.style.height = `${available}px`;
+        content.style.minHeight = "0px";
+        if (!entries.length) return;
+        const total = entries.reduce((sum, entry) => sum + entry.preferred, 0);
+        const scale = total > available ? available / total : 1;
+        const exact = entries.map((entry) => entry.preferred * scale);
+        const heights = exact.map((height) => Math.floor(height));
+        let remainder = (scale < 1 ? available : Math.min(available, total)) - heights.reduce((sum, height) => sum + height, 0);
+        const order = exact.map((height, index) => ({ index, fraction: height - Math.floor(height) }))
+          .sort((left, right) => right.fraction - left.fraction || left.index - right.index);
+        for (let index = 0; index < remainder && order.length; index++) heights[order[index % order.length].index] += 1;
+        entries.forEach((entry, index) => {
+          const height = Math.max(0, heights[index]);
+          for (const element of [entry.label, entry.row]) {
+            element.style.boxSizing = "border-box";
+            element.style.minHeight = "0px";
+            element.style.height = `${height}px`;
+            element.dataset.fitHeight = String(height);
+          }
+          setTrackLabelDensity(entry.label, height);
+          const laneHeight = Math.max(1, (height - 6) / entry.laneCount);
+          entry.row.querySelectorAll(".clip").forEach((clip) => {
+            if (clip.classList.contains("compound-proxy")) {
+              clip.style.top = "3px";
+              clip.style.height = `${Math.max(1, height - 7)}px`;
+              return;
+            }
+            let lane = Number(clip.dataset.fitLane);
+            if (!Number.isFinite(lane)) {
+              lane = Math.max(0, Math.round(((Number.parseFloat(clip.style.top) || 3) - 3) / 27));
+              clip.dataset.fitLane = String(lane);
+            }
+            clip.style.top = entry.laneCount > 1
+              ? `${3 + Math.min(entry.laneCount - 1, lane) * laneHeight}px`
+              : "3px";
+            clip.style.height = `${Math.max(1, entry.laneCount > 1 ? laneHeight - 3 : height - 7)}px`;
+          });
+        });
+        scroll.scrollTop = 0;
+        labels.scrollTop = 0;
       }
       function renderTrackOrder() {
         const labels = $("trackLabels"),
@@ -216,12 +294,14 @@ function rulerTickPlan(zoom) {
           row.classList.toggle("track-section-start", key === "review" && state.trackOrder[orderIndex + 1] === "caption");
           row.classList.toggle("track-section-end", key === "caption" && state.trackOrder[orderIndex - 1] === "review");
           const rowHeight = Math.max(56, Number(state.trackHeights?.[key] || 68));
+          row.dataset.preferredHeight = String(rowHeight);
           row.style.height = `${rowHeight}px`;
           if (tail) content.insertBefore(row, tail);
           else content.appendChild(row);
         }
         labels.querySelectorAll("[data-track-key]").forEach((label) => {
           const rowHeight = Math.max(56, Number(state.trackHeights?.[label.dataset.trackKey] || 68));
+          label.dataset.preferredHeight = String(rowHeight);
           label.style.height = `${rowHeight}px`;
           setTrackLabelDensity(label, rowHeight);
           label.ondragstart = (event) => {
@@ -289,6 +369,8 @@ function rulerTickPlan(zoom) {
             queueAutosave();
           };
         });
+        observeTimelineFitContainers();
+        fitTimelineTrackHeights();
       }
       function renderTimeline() {
         if (typeof syncCaptionCorrectionReviews === 'function') syncCaptionCorrectionReviews();
@@ -368,7 +450,10 @@ function rulerTickPlan(zoom) {
               .join("");
           }
           const configuredHeight = Math.max(56, Number(state.trackHeights?.[key] || 68));
-          const laneHeight = `${Math.max(configuredHeight, laneCount > 1 ? 6 + laneCount * 27 : 40)}px`;
+          const preferredHeight = Math.max(configuredHeight, laneCount > 1 ? 6 + laneCount * 27 : 40);
+          const laneHeight = `${preferredHeight}px`;
+          row.dataset.preferredHeight = String(preferredHeight);
+          row.dataset.laneCount = String(laneCount);
           const gapSelection = timelineGapSelection?.trackId === key
             ? `<span class="timeline-gap-selection" data-selected-gap style="left:${timelineGapSelection.start * state.zoom}px;width:${Math.max(2, timelineGapSelection.duration * state.zoom)}px"></span>`
             : "";
@@ -396,7 +481,10 @@ function rulerTickPlan(zoom) {
               clip.style.top = "3px";
             });
           const label = $("trackLabels").querySelector(`[data-track-key="${key}"]`);
-          if (label) label.style.height = laneHeight;
+          if (label) {
+            label.dataset.preferredHeight = String(preferredHeight);
+            label.style.height = laneHeight;
+          }
         }
         for (const group of state.compoundClips || []) {
           const liveSpans = (group.members || []).map((member) => compoundSpanFor(member)).filter(Boolean);
@@ -449,6 +537,7 @@ function rulerTickPlan(zoom) {
             row.appendChild(proxy);
           }
         }
+        fitTimelineTrackHeights();
         syncTimelineChrome();
         syncTimelineRangeOverlay();
         drawWaveform();
@@ -464,8 +553,6 @@ function rulerTickPlan(zoom) {
         const view = viewport.getBoundingClientRect(), bounds = clip.getBoundingClientRect(), margin = 24;
         if (bounds.left < view.left + margin) viewport.scrollLeft -= view.left + margin - bounds.left;
         else if (bounds.right > view.right - margin) viewport.scrollLeft += bounds.right - (view.right - margin);
-        if (bounds.top < view.top + margin) viewport.scrollTop -= view.top + margin - bounds.top;
-        else if (bounds.bottom > view.bottom - margin) viewport.scrollTop += bounds.bottom - (view.bottom - margin);
       };
       let timelineRenderFrame = 0,
         waveformRenderFrame = 0,

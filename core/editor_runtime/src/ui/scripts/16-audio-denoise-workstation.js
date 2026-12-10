@@ -29,15 +29,15 @@ function colorControls() {
           magenta: ["品红", "#d84a9a"],
         };
         const regularControls = groups
-          .map(([title, defs]) =>
-            `<section class="grade-control-group"><div class="grade-control-title">${title}</div><div class="grade-control-grid">${defs.map(
+          .map(([title, defs], index) =>
+            `<details class="grade-control-group"${index === 0 ? " open" : ""}><summary class="grade-control-title">${title}</summary><div class="grade-control-grid">${defs.map(
               ([id, label, min, max]) =>
                 `<div class="field"><div class="fieldhead"><span>${label}</span><output id="${id}Out">${Number(values[id] || 0)}</output></div><input class="range colorrange" data-color="${id}" data-reset-value="0" type="range" min="${min}" max="${max}" value="${Number(values[id] || 0)}"></div>`,
-            ).join("")}</div></section>`,
+            ).join("")}</div></details>`,
           )
           .join("");
-        const sliceControls = `<section class="grade-control-group color-slices-panel">
-          <div class="grade-control-title">六原色与肤色 · 色彩切片</div>
+        const sliceControls = `<details class="grade-control-group color-slices-panel">
+          <summary class="grade-control-title">六原色与肤色 · 色彩切片</summary>
           <div class="color-slice-help">只调整画面中的指定颜色；旧工程默认保持原样。</div>
           <div class="color-slice-grid">${colorSliceKeys.map((key) => {
             const sliceValues = values.slices?.[key] || {};
@@ -49,7 +49,7 @@ function colorControls() {
               ).join("")}
             </article>`;
           }).join("")}</div>
-        </section>`;
+        </details>`;
         $("colorControls").innerHTML = regularControls + sliceControls;
         installRangeSteppers($("colorControls"));
         syncSelectedClipColor?.();
@@ -109,7 +109,7 @@ function colorControls() {
         $("audioSpeed").value = Math.round(state.audio.speed * 100);
         $("speedOut").textContent = `${state.audio.speed.toFixed(2)}×`;
         $("audioVolume").value = Math.round(state.audio.volume * 100);
-        $("volumeOut").textContent = `${Math.round(state.audio.volume * 100)}%`;
+        $("volumeOut").textContent = audioGainLabel(state.audio.volume);
         $("audioPan").value = Math.round(state.audio.pan * 100);
         $("panOut").textContent =
           Math.abs(state.audio.pan) < 0.01
@@ -192,7 +192,7 @@ function colorControls() {
           const volume = clipSettings.muted ? 0 : Number(clipSettings.volume ?? 1);
           const pan = Number(clipSettings.pan || 0);
           $("clipVolume").value = Math.round(volume * 100);
-          $("clipVolumeOut").textContent = `${Math.round(volume * 100)}%`;
+          $("clipVolumeOut").textContent = audioGainLabel(volume);
           $("clipPan").value = Math.round(pan * 100);
           $("clipPanOut").textContent =
             Math.abs(pan) < 0.01
@@ -205,6 +205,13 @@ function colorControls() {
           $("clipMute").checked = !!clipSettings.muted;
         }
         renderAudioFxRack();
+      }
+      function audioGainLabel(value) {
+        const gain = Math.max(0, Number(value || 0));
+        if (gain < 0.0001) return "静音";
+        const percent = Math.round(gain * 100);
+        const db = 20 * Math.log10(gain);
+        return `${percent}% · ${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
       }
       const syncAudioInspectors = syncAudioControls;
       window.syncAudioInspectors = syncAudioControls;

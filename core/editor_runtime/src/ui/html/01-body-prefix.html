@@ -1245,7 +1245,6 @@
       }
       .preset .captionobject {
         max-width: 100%;
-        font-size: 14px !important;
         pointer-events: none;
       }
       .preset .small {
@@ -1676,7 +1675,7 @@
       .timeline-main { overflow: hidden; }
       .timeline-main .scroll {
         overflow-x: auto;
-        overflow-y: auto !important;
+        overflow-y: hidden !important;
         scrollbar-gutter: auto;
         overscroll-behavior-x: contain;
       }
@@ -1691,9 +1690,9 @@
       .timeline-main .scroll::-webkit-scrollbar-thumb:hover {
         background: #565860;
       }
-      .timelinecontent { min-height: 100%; height: max-content; background-color: var(--timeline-lane); }
+      .timelinecontent { min-height: 100%; height: max-content; overflow: hidden; background-color: var(--timeline-lane); }
       .tracklabels { background: #1d1e22; }
-      .tracklabel, .trackrow { min-height: 56px; border-bottom: 1px solid #15161a; box-shadow: inset 0 -1px #35363b; }
+      .tracklabel, .trackrow { min-height: 0 !important; box-sizing: border-box; border-bottom: 1px solid #15161a; box-shadow: inset 0 -1px #35363b; }
       .track-family-start[data-track-kind="video"] { border-top: 2px solid #55575e; }
       .track-family-start[data-track-kind="audio"] { border-top: 3px solid #090a0b; box-shadow: inset 0 1px #4c4e54, inset 0 -1px #35363b; }
       .tracklabel {
@@ -1810,6 +1809,9 @@
       .tracklabel.track-compact .track-info-body { justify-content: flex-start; margin-top: 0; }
       .tracklabel.track-compact .track-title { font-size: 10px; line-height: 12px; }
       .tracklabel.track-compact .track-clip-count { display: none; }
+      .tracklabel.track-ultra-compact { padding-top: 1px; padding-bottom: 1px; }
+      .tracklabel.track-ultra-compact .track-header-bar { height: 20px; min-height: 20px; }
+      .tracklabel.track-ultra-compact .track-info-body { display: none; }
       .tracklabel.track-roomy { padding-top: 5px; padding-bottom: 5px; }
       .tracklabel.track-roomy .track-header-bar { height: 26px; min-height: 26px; }
       .tracklabel.track-roomy .track-badge,
@@ -1822,7 +1824,7 @@
       .track-resize-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; z-index: 70; cursor: ns-resize; touch-action: none; background: transparent; }
       .track-resize-grip::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 26px; height: 1px; border-radius: 1px; background: #45474d; transform: translateX(-50%); pointer-events: none; transition: background-color 100ms ease, width 100ms ease; }
       .track-resize-grip:hover::after, .tracklabel.resizing .track-resize-grip::after { width: 32px; background: #858b95; }
-      .trackrow { position: relative; min-height: 56px; }
+      .trackrow { position: relative; min-height: 0; }
       .trackrow::after { content: ""; position: absolute; left: 0; right: 0; bottom: -3px; height: 8px; cursor: ns-resize; touch-action: none; z-index: 70; background: transparent; }
       .trackrow::before { content: ""; position: absolute; left: 50%; bottom: 0; width: 26px; height: 1px; border-radius: 1px; background: transparent; transform: translateX(-50%); pointer-events: none; z-index: 71; transition: background-color 100ms ease, width 100ms ease; }
       .trackrow:hover::before, .trackrow.resizing-track::before { width: 32px; background: #858b95; }

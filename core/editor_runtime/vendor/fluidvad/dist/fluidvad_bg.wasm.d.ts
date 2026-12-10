@@ -1,0 +1,32 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_fluidvad_free: (a: number, b: number) => void;
+export const __wbg_get_segment_endTime: (a: number) => number;
+export const __wbg_get_segment_startTime: (a: number) => number;
+export const __wbg_get_vadevent_isStart: (a: number) => number;
+export const __wbg_segment_free: (a: number, b: number) => void;
+export const __wbg_vadevent_free: (a: number, b: number) => void;
+export const __wbg_vadoptions_free: (a: number, b: number) => void;
+export const fluidvad_isSpeaking: (a: number) => number;
+export const fluidvad_lastProbability: (a: number) => number;
+export const fluidvad_new: (a: number) => [number, number, number];
+export const fluidvad_push: (a: number, b: number, c: number) => [number, number, number, number];
+export const fluidvad_reset: (a: number) => void;
+export const fluidvad_segment: (a: number, b: number, c: number) => [number, number, number, number];
+export const vadoptions_new: () => number;
+export const vadoptions_set_maxSpeechDuration: (a: number, b: number) => void;
+export const vadoptions_set_minSilenceDuration: (a: number, b: number) => void;
+export const vadoptions_set_minSpeechDuration: (a: number, b: number) => void;
+export const vadoptions_set_negativeThreshold: (a: number, b: number) => void;
+export const vadoptions_set_speechPadding: (a: number, b: number) => void;
+export const vadoptions_set_threshold: (a: number, b: number) => void;
+export const fluidvad_frameSize: () => number;
+export const __wbg_get_vadevent_sampleIndex: (a: number) => number;
+export const __wbg_get_vadevent_timeSeconds: (a: number) => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __externref_table_dealloc: (a: number) => void;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __externref_drop_slice: (a: number, b: number) => void;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_start: () => void;

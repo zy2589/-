@@ -92,7 +92,9 @@ function assignOverlapLanes(items = []) {
         const displayText = type === "review"
           ? reviewClipText(c)
           : String(c.text || c.name || type).replace(/^\s*(?:应为|建议删除)[:：]\s*/, "");
-        const reviewAction = c.action === "missing"
+        const reviewAction = c.type === "repeat-detected"
+          ? "inspect"
+          : c.action === "missing"
           ? "missing"
           : ["accept", "insert"].includes(c.action)
             ? "insert"
@@ -105,7 +107,7 @@ function assignOverlapLanes(items = []) {
               ? c.words
               : displayText.split(/\s+/).filter(Boolean).map((display) => ({ display })))
               .map((word, wordIndex) => {
-                const status = ['repeat','mismatch'].includes(word.issueType) ? 'error' : word.issueType === 'addition' || word.matchType === 'spoken_addition' ? 'addition' : word.matchType === 'near' ? 'near' : 'match';
+                const status = ['repeat','mismatch'].includes(word.issueType) ? 'error' : word.issueType === 'addition' || word.matchType === 'spoken_addition' || word.semanticVariant || word.matchType === 'spoken_variant' ? 'addition' : word.matchType === 'near' ? 'near' : 'match';
                 const expected = String(word.expectedDisplay || "").trim();
                 const issueId = String(word.issueId || ""),
                   action = issueId && word.action === "cut"
@@ -123,7 +125,7 @@ function assignOverlapLanes(items = []) {
                 return `<span class="caption-token ${status}${actionClass}"${word.meaningReview ? ` data-meaning-word="${wordIndex}"` : ''}${actionAttribute}${tokenTitle ? ` title="${escapeHtml(tokenTitle)}"` : ""}>${escapeHtml(word.display)}</span>`;
               })
               .join("")
-          : `<span class="clipname ellipsis"${type === "review" ? reviewAction === "missing" ? ` data-focus-issue="${escapeHtml(c.issueId || c.id)}"` : reviewAction === "insert" ? ` data-insert-review="${escapeHtml(c.id)}" title="点击查看并确认这段文案外口播"` : ` data-cut-review="${escapeHtml(c.id)}"` : ""}>${escapeHtml(displayText)}</span>`;
+          : `<span class="clipname ellipsis"${type === "review" ? reviewAction === "inspect" ? ` title="疑似重复朗读；点击查看并试听前后两处"` : reviewAction === "missing" ? ` data-focus-issue="${escapeHtml(c.issueId || c.id)}"` : reviewAction === "insert" ? ` data-insert-review="${escapeHtml(c.id)}" title="点击查看并确认这段文案外口播"` : ` data-cut-review="${escapeHtml(c.id)}"` : ""}>${escapeHtml(displayText)}</span>`;
         const actionClass = type === "review" ? ` ${reviewAction}` : "";
         const inner = type === "caption" || type === "review"
           ? `<span class="clip-sticky">${captionWords}</span>`

@@ -29,7 +29,8 @@ def read_template_2(path):
 
 
 def save_template_2(path, phone, promo_scale=100, promo_padding=49, title=None):
-    phone = str(phone or "").strip()
+    from page_cache import format_phone
+    phone = format_phone(str(phone or "").strip())
     if not re.fullmatch(r"\+\s*\d[\d ()\-]{6,}\d", phone):
         raise ValueError("模板号码请包含国家区号，例如 +1(812)239-2088")
     previous=read_template_2(path)

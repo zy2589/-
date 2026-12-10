@@ -1,5 +1,9 @@
 let openProjectTabs = [];
 let projectTabSwitchBusy = false;
+let openTabsMatchBusy = false;
+let openTabsExportBusy = false;
+const openProjectBackgroundExportJobs = window.openProjectBackgroundExportJobs || new Map();
+window.openProjectBackgroundExportJobs = openProjectBackgroundExportJobs;
 
 function renderOpenProjectTabs() {
   const bar = $('openProjectTabs');
@@ -8,6 +12,16 @@ function renderOpenProjectTabs() {
   bar.replaceChildren();
   bar.hidden = !openProjectTabs.length;
   strip.hidden = !openProjectTabs.length;
+  const matchAll = $('matchAllOpenProjects');
+  if (matchAll) {
+    matchAll.hidden = openProjectTabs.length < 2;
+    matchAll.disabled = openTabsMatchBusy || openTabsExportBusy || projectTabSwitchBusy;
+  }
+  const exportAll = $('exportAllOpenProjects');
+  if (exportAll) {
+    exportAll.hidden = openProjectTabs.length < 2;
+    exportAll.disabled = openTabsExportBusy || openTabsMatchBusy || projectTabSwitchBusy;
+  }
   for (const project of openProjectTabs) {
     const active = state.editorActive && state.projectId === project.id;
     const wrapper = document.createElement('div');
@@ -19,7 +33,7 @@ function renderOpenProjectTabs() {
     select.setAttribute('role', 'tab');
     select.setAttribute('aria-selected', String(active));
     select.title = project.name;
-    select.disabled = projectTabSwitchBusy;
+    select.disabled = projectTabSwitchBusy || openTabsMatchBusy || openTabsExportBusy;
     const name = document.createElement('span');
     name.className = 'project-tab-name';
     name.textContent = project.name || '未命名工程';
@@ -31,7 +45,7 @@ function renderOpenProjectTabs() {
     close.textContent = '×';
     close.title = '关闭标签（不会删除工程）';
     close.setAttribute('aria-label', `关闭工程标签：${project.name || '未命名工程'}`);
-    close.disabled = projectTabSwitchBusy;
+    close.disabled = projectTabSwitchBusy || openTabsMatchBusy || openTabsExportBusy;
     close.onclick = event => {
       event.preventDefault();
       event.stopPropagation();
@@ -88,9 +102,14 @@ function syncOpenProjectTab(id, name) {
   renderOpenProjectTabs();
 }
 
-async function activateOpenProjectTab(id) {
+async function activateOpenProjectTab(id, { allowBatch = false } = {}) {
+  if ((openTabsMatchBusy || openTabsExportBusy) && !allowBatch) return;
   if (!id || id === state.projectId || projectTabSwitchBusy) return;
   if (!openProjectTabs.some(project => project.id === id)) return;
+  if (state.exportPreparing) {
+    toast('导出任务正在准备，后台任务启动后即可切换工程标签');
+    return;
+  }
   if (window.mediaOperationBusy) {
     toast('请先完成当前素材处理，再切换工程');
     return;
@@ -100,6 +119,10 @@ async function activateOpenProjectTab(id) {
   try {
     if (state.playing && typeof togglePlay === 'function') await togglePlay();
     await flushAutoSave();
+    if (state.exportPreparing) {
+      toast('导出任务正在准备，后台任务启动后即可切换工程标签');
+      return;
+    }
     const record = await nativeCall('loadProject', id);
     await enterProject(record);
   } catch (error) {
@@ -111,11 +134,13 @@ async function activateOpenProjectTab(id) {
 }
 
 async function closeOpenProjectTab(id) {
-  if (projectTabSwitchBusy) return;
+  if (projectTabSwitchBusy || openTabsMatchBusy || openTabsExportBusy) return;
   const index = openProjectTabs.findIndex(project => project.id === id);
   if (index < 0) return;
   const isActive = state.editorActive && state.projectId === id;
-  if (state.exportJobId && state.exportProjectId === id) {
+  if ((state.exportPreparing && state.exportPreparingProjectId === id) ||
+      (state.exportJobId && state.exportProjectId === id) ||
+      [...openProjectBackgroundExportJobs.values()].some(job => job.projectId === id)) {
     toast('该工程正在后台导出，导出完成前不能关闭它');
     return;
   }
@@ -140,6 +165,87 @@ async function closeOpenProjectTab(id) {
   openProjectTabs = openProjectTabs.filter(project => project.id !== id);
   renderOpenProjectTabs();
 }
+
+$('matchAllOpenProjects')?.addEventListener('click', async () => {
+  if (openTabsMatchBusy || openTabsExportBusy || openProjectTabs.length < 2) return;
+  if (state.exportPreparing || state.exportJobId || window.mediaOperationBusy || captionAnalysisActive) {
+    toast('请先完成当前字幕或素材处理，再使用一键匹配');
+    return;
+  }
+  openTabsMatchBusy = true;
+  const originalProjectId = state.projectId;
+  const projectIds = openProjectTabs.map(project => project.id);
+  renderOpenProjectTabs();
+  try {
+    for (const id of projectIds) {
+      if (!openProjectTabs.some(project => project.id === id)) continue;
+      if (state.projectId !== id) {
+        await activateOpenProjectTab(id, { allowBatch: true });
+        if (state.projectId !== id) continue;
+      }
+      try { await matchScript(); } catch { /* Continue to the next open project. */ }
+    }
+  } finally {
+    if (originalProjectId && state.projectId !== originalProjectId && openProjectTabs.some(project => project.id === originalProjectId)) {
+      await activateOpenProjectTab(originalProjectId, { allowBatch: true });
+    }
+    openTabsMatchBusy = false;
+    renderOpenProjectTabs();
+  }
+});
+
+$('exportAllOpenProjects')?.addEventListener('click', async () => {
+  if (openTabsExportBusy || openTabsMatchBusy || openProjectTabs.length < 2) return;
+  if (state.exportPreparing || state.exportJobId || window.mediaOperationBusy || captionAnalysisActive) {
+    toast('请先完成当前导出、字幕或素材处理，再使用一键导出');
+    return;
+  }
+  openTabsExportBusy = true;
+  const originalProjectId = state.projectId;
+  const projectIds = openProjectTabs.map(project => project.id);
+  let started = 0;
+  let skipped = 0;
+  renderOpenProjectTabs();
+  try {
+    for (const id of projectIds) {
+      if (!openProjectTabs.some(project => project.id === id)) continue;
+      if (state.projectId !== id) {
+        await activateOpenProjectTab(id, { allowBatch: true });
+        if (state.projectId !== id) continue;
+      }
+      const projectName = openProjectTabs.find(project => project.id === id)?.name || '未命名工程';
+      if (!state.video) {
+        skipped += 1;
+        toast(`工程「${projectName}」没有主视频，已跳过`);
+        continue;
+      }
+      try {
+        updateExportProgressIndicator(`准备导出：${projectName}`, true);
+        restoreExportDevice();
+        await restoreAllExportPreferences();
+        $('exportName').value = `${state.video.name.replace(/\.[^.]+$/, '')}-Edited`;
+        $('exportResolution').value = 'current';
+        const result = await exportVideo({ direct: true, background: true, projectName });
+        if (result?.ok) started += 1;
+        else {
+          skipped += 1;
+          toast(`工程「${projectName}」未能启动导出：${result?.error || '请检查工程素材和导出设置'}`);
+        }
+      } catch (error) {
+        skipped += 1;
+        toast(`工程「${projectName}」导出失败：${error?.message || error}`);
+      }
+    }
+  } finally {
+    if (originalProjectId && state.projectId !== originalProjectId && openProjectTabs.some(project => project.id === originalProjectId)) {
+      await activateOpenProjectTab(originalProjectId, { allowBatch: true });
+    }
+    openTabsExportBusy = false;
+    renderOpenProjectTabs();
+    renderOpenProjectBackgroundExports();
+    if (started) toast(`已启动 ${started} 个后台导出任务${skipped ? `，${skipped} 个工程跳过` : ''}`);
+  }
+});
 
 function removeOpenProjectTab(id) {
   if (state.editorActive && state.projectId === id) return;

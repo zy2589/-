@@ -451,7 +451,7 @@ public class DesktopHost : Form
                     };
                     window.addEventListener('error', event => {
                         if (event instanceof ErrorEvent) {
-                            const detail = event.message || (event.error && (event.error.stack || event.error.message)) || '界面脚本运行失败';
+                            const detail = (event.error && (event.error.stack || event.error.message)) || event.message || '界面脚本运行失败';
                             report('error', detail, event.filename, event.lineno, event.colno);
                             return;
                         }

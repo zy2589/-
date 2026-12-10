@@ -15,16 +15,26 @@
         return state.video?.path;
       }
       function autoCaptionTimelineSignature() {
-        return [...mainClips(),...mainAudioClips(),...state.videoLayers,...state.audioAssets].map((clip) => [clip.id,clip.path||'',clip.trackId||'',Number(clip.start||0).toFixed(7), Number(clip.end||0).toFixed(7), Number(clip.sourceStart||0).toFixed(7), Number(clip.sourceEnd||0).toFixed(7)]).join("|");
+        return `${Number(state.audio.speed||1).toFixed(7)}|`+[...mainClips(),...mainAudioClips(),...state.videoLayers,...state.audioAssets].map((clip) => [clip.id,clip.path||'',clip.trackId||'',Number(clip.start||0).toFixed(7), Number(clip.end||0).toFixed(7), Number(clip.sourceStart||0).toFixed(7), Number(clip.sourceEnd||0).toFixed(7),Number(clip.playbackRate||0).toFixed(7)].join(':')).join("|");
       }
       function autoCaptionMediaSignature() {
         const v = state.video || {};
         return [v.path || "", v.url || "", v.id || "", v.name || "", Number(state.sourceDuration||0).toFixed(4)].join("|");
       }
+      function captionSourceClip(clip) {
+        const sourceStart=Number(clip.sourceStart||0);
+        const timelineLength=Math.max(0,Number(clip.end||0)-Number(clip.start||0));
+        const knownEnd=Number(clip.sourceEnd);
+        const measuredRate=editRate(clip,Number(state.audio.speed||1));
+        const rate=Number.isFinite(measuredRate)&&measuredRate>0?measuredRate:1;
+        const sourceEnd=Number.isFinite(knownEnd)&&knownEnd>sourceStart
+          ? knownEnd : sourceStart+timelineLength*rate;
+        return {...clip,sourceStart,sourceEnd};
+      }
       function manuscriptSourceClips() {
         const path=state.video?.path;
         const audio=[...mainAudioClips().map(c=>({...c,ownerClipType:"audio"})),...(state.audioAssets||[]).filter(c=>c.path===path||c.sourceMediaId===path).map(c=>({...c,ownerClipType:"audioasset"}))];
-        return audio.map(c=>({...c,sourceStart:Number(c.sourceStart||0),sourceEnd:Number(c.sourceEnd??(Number(c.sourceStart||0)+(c.end-c.start)*Number(state.audio.speed||1)))}));
+        return audio.map(captionSourceClip);
       }
       function bindMatchedCaptionSources(captions, clips) {
         return (captions||[]).flatMap(caption=>clips.flatMap(clip=>{
@@ -199,7 +209,7 @@
         const sourcePath=state.video?.path;
         const audioClips=[...mainAudioClips(),...(state.audioAssets||[]).filter(c=>c.path===sourcePath||c.sourceMediaId===sourcePath)];
         const ownerClipType=audioClips.length?'audio':'video';
-        const clips=(audioClips.length?audioClips:[...mainClips(),...(state.videoLayers||[]).filter(c=>c.path===sourcePath||c.sourceMediaId===sourcePath)]).map(c=>({...c,sourceEnd:Number(c.sourceEnd??(Number(c.sourceStart||0)+(c.end-c.start)*Number(state.audio.speed||1)))}));
+        const clips=(audioClips.length?audioClips:[...mainClips(),...(state.videoLayers||[]).filter(c=>c.path===sourcePath||c.sourceMediaId===sourcePath)]).map(captionSourceClip);
         const mapped=[],droppedWords=[];
         for(const caption of captions){
           const used=new Set();
@@ -254,6 +264,14 @@
             <textarea class="auto-transcript-edit" data-auto-caption-edit="${escapeHtml(caption.id)}" aria-label="转录第 ${index + 1} 段">${escapeHtml(caption.text || "")}</textarea>
             ${renderCaptionReferenceChanges(caption)}
             ${(caption.words || []).map((word, wordIndex) => word.issueType === "mismatch" && captionCorrectionDiffers(word.recognizedDisplay||word.originalDisplay||word.display,word.expectedDisplay) ? `<div class="auto-transcript-mismatch small status"><span>${escapeHtml(word.recognizedDisplay||word.originalDisplay||word.display)}（识别文案） → ${escapeHtml(word.expectedDisplay)}（正确文案）</span></div>` : "").join("")}
+            ${(caption.words || []).map((word) => {
+              const confidence = word.confidence == null ? Number.NaN : Number(word.confidence);
+              if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1 || confidence >= 0.55 || word.userKept || word.matchType === "edited") return "";
+              const start = Math.max(0, Number(word.start || 0) - 0.45);
+              const end = Math.min(Number(state.duration || Infinity), Number(word.end || 0) + 0.45);
+              const spoken = word.recognizedDisplay || word.originalDisplay || word.display;
+              return `<button class="auto-transcript-confidence small" type="button" data-auto-caption-audition-start="${start}" data-auto-caption-audition-end="${end}" title="模型置信度只用于定位可疑词，不会自动替换；点击试听附近音频">🎧 ${escapeHtml(spoken)} · ${Math.round(confidence * 100)}% · 建议试听</button>`;
+            }).join("")}
           </div>`).join("");
         requestAnimationFrame(() => list.querySelectorAll("textarea").forEach(fitCaptionTextarea));
       }
@@ -369,6 +387,7 @@
             captionLines: state.captionLines,
             script: correctScript,
             scriptLanguage: $("manuscriptLanguage")?.value || "",
+            naturalPunctuation: !!state.naturalCaptionPunctuation,
             proofread,
             forceRecognition,
             sourceClips:manuscriptSourceClips(),
@@ -380,7 +399,7 @@
             assertAutoCaptionContext(context);
             const percent = Math.max(2, Math.round(Number(current.progress || 0) * 100));
             progress.firstElementChild.style.width = `${percent}%`;
-            status.textContent = current.state === "extracting" ? "正在提取音频…" : current.state === "transcribing" ? `${model.name || '所选听写引擎'} 正在转录… ${percent}%` : "正在生成 CC 字幕轨道…";
+            status.textContent = current.state === "extracting" ? "正在提取音频…" : current.state === "detecting-speech" ? `正在本地过滤静音与背景声… ${percent}%` : current.state === "transcribing" ? `${model.name || '所选听写引擎'} 正在转录… ${percent}%` : current.state === "punctuating" ? `正在按语义补充标点… ${percent}%` : "正在生成 CC 字幕轨道…";
             if (current.state === "failed") throw new Error(current.error || "自动字幕生成失败");
             if (current.state === "cancelled") throw new Error("自动字幕已取消");
             if (current.state !== "completed") continue;
@@ -434,12 +453,19 @@
             renderAll();
             renderAutoTranscript();
             const pendingCount = (current.result.reviewCaptions || []).length;
-            status.textContent = pendingCount
-              ? `已对照正确文案生成 ${generated.length} 段字幕，${pendingCount} 处差异已标注；字幕完整保留，加添内容已标绿。`
+            const pipelineNotes = [];
+            if (current.result.vadWarning) pipelineNotes.push(`本地 VAD 未完成，已改用完整音频：${current.result.vadWarning}`);
+            if (current.result.aiPunctuationWarning) pipelineNotes.push(`Antigravity 智能标点未完成，已改用规则断句：${current.result.aiPunctuationWarning}`);
+            else if (current.result.aiPunctuationApplied) pipelineNotes.push("已完成 Antigravity 智能标点与语义断句。");
+            const pipelineNote = pipelineNotes.length ? ` ${pipelineNotes.join("；")}` : "";
+            status.textContent = !proofread
+              ? `已识别口播并生成 ${generated.length} 段 CC 字幕。${pipelineNote}`
+              : pendingCount
+              ? `已对照正确文案生成 ${generated.length} 段字幕，${pendingCount} 处差异已标注；字幕完整保留，加添内容已标绿。${pipelineNote}`
               : defaultTrackOccupied
-              ? `正确文案字幕轨道已有内容；已新建字幕轨道并生成 ${generated.length} 段。`
-              : `已在“正确文案字幕”轨道生成 ${generated.length} 段。`;
-            toast(pendingCount ? status.textContent : defaultTrackOccupied
+              ? `正确文案字幕轨道已有内容；已新建字幕轨道并生成 ${generated.length} 段。${pipelineNote}`
+              : `已在“正确文案字幕”轨道生成 ${generated.length} 段。${pipelineNote}`;
+            toast(!proofread||pendingCount ? status.textContent : defaultTrackOccupied
               ? `已在新轨道生成 ${generated.length} 段 CC 字幕`
               : `已在正确文案字幕轨道生成 ${generated.length} 段 CC 字幕`);
             autoCaptionJobId = "";
@@ -452,7 +478,7 @@
           autoCaptionJobId = "";
         } finally {
           button.disabled = false;
-          button.textContent = "CC 语音字幕识别";
+          button.textContent = "单独识别口播字幕";
           progress.hidden = true;
         }
       }
@@ -480,6 +506,7 @@
             captionLines: state.captionLines,
             script,
             scriptLanguage: $("manuscriptLanguage")?.value || "en",
+            naturalPunctuation: !!state.naturalCaptionPunctuation,
             forcedAlignment: true,
           }));
           jobId = started.jobId;
@@ -488,6 +515,7 @@
             const current = unwrap(await window.native.autoCaptionAnalysisStatus(jobId));
             assertAutoCaptionContext(context);
             progress.firstElementChild.style.width = `${Math.max(2, Math.round(Number(current.progress || 0) * 100))}%`;
+            button.textContent = current.state === "detecting-speech" ? "语音检测中…" : current.state === "transcribing" ? "对齐中…" : current.state === "punctuating" ? "Antigravity 标点中…" : "正在生成字幕…";
             if (current.state === "failed") throw new Error(current.error || "强制对齐失败");
             if (current.state === "cancelled") throw new Error("强制对齐已取消");
             if (current.state !== "completed") continue;
@@ -549,6 +577,12 @@
           if (event.target.closest?.("textarea")) return;
           const row = event.target.closest?.("[data-auto-caption-row]");
           if (!row) return;
+          const confidenceAudition = event.target.closest?.("[data-auto-caption-audition-start]");
+          if (confidenceAudition) {
+            event.stopPropagation();
+            void auditionTimeRange(Number(confidenceAudition.dataset.autoCaptionAuditionStart), Number(confidenceAudition.dataset.autoCaptionAuditionEnd));
+            return;
+          }
           const replace = event.target.closest?.("[data-auto-caption-replace]");
           if (replace) {
             replaceAutoCaptionMismatch(row.dataset.autoCaptionRow, Number(replace.dataset.autoCaptionReplace));

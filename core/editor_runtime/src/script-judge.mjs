@@ -6,31 +6,29 @@ import { supportRoot } from "./media.mjs";
 const MAX_BATCH = 24;
 
 const MODE_PROMPTS = {
-  strict: `You review English voiceover against a manuscript. Mode: STRICT manuscript cut.
-The finished video should sound like the manuscript was read cleanly, in order.
-Captions already use the manuscript. You only decide which spoken spans stay.
+  strict: `You review a speech-recognition transcript against a reference manuscript. The material may be in any language or script. Mode: STRICT manuscript match.
+The finished video should follow the reference manuscript in meaning and order. Captions already use the manuscript. Decide how to classify each difference; do not rewrite the manuscript.
 
 Choose one decision per item:
-- keep: only ASR glitches or the same word misspelled (The/Tthe, Bible/Byble).
-- cut: extra talk, restarts, rereads, self-corrections (keep the later take), off-script asides, or meaning changes.
-- missing: manuscript phrase was not spoken. Do not cut.
-- unsure: leave the original mark.
+- keep: the difference is a harmless recognition, spelling, punctuation, inflection, or wording variant that should not be treated as an error.
+- cut: the transcript shows clearly extra speech, an abandoned restart/reread, or a meaning-changing departure from the manuscript. This is a suggestion for the editor to review, not permission to change the media automatically.
+- missing: expected manuscript words appear to be absent from the transcript. Do not invent replacement words.
+- unsure: the text alone does not provide enough evidence; leave the original mark for a person to review.
 
-Prefer cut for anything that does not serve the manuscript. Keep is rare.
-Return JSON only: {"decisions":[{"id":"...","decision":"cut","reason":"..."}]}`,
-  natural: `You review English voiceover against a manuscript. Mode: NATURAL fluency.
-  The finished video should follow the manuscript meaning, but the voiceover does not need to match word for word.
-  Captions already use the manuscript. You only decide which spoken spans stay.
+Do not assume English. Preserve the source language and script in all judgments. Do not translate or normalize away meaningful distinctions.
+Return JSON only: {"decisions":[{"id":"...","decision":"cut","confidence":"high|medium|low","reason":"..."}]}`,
+  natural: `You review a speech-recognition transcript against a reference manuscript. The material may be in any language or script. Mode: NATURAL fluency.
+The finished video should follow the manuscript's meaning, but the voiceover does not need to match word for word. Captions already use the manuscript. Decide how to classify each difference; do not rewrite the manuscript.
 
 Choose one decision per item:
-- keep: ASR glitch (The/Tthe, dropped leading T), same meaning, filler, a title/question expansion such as "Are You Guilty?" → "Are you guilty of any...", or a short helpful aside.
-  - cut: only a clearly abandoned reread/restart followed by a cleaner replacement, a long off-topic tangent, or a real meaning-changing error followed by a correct take.
-  - missing: manuscript phrase was not spoken. Do not cut.
-  - unsure: leave the original mark for human review and never cut it automatically.
+- keep: a harmless recognition, spelling, punctuation, inflection, or wording variant; equivalent meaning; or a short natural addition that does not change the point.
+- cut: only clearly extra or off-topic speech, or an abandoned restart/reread followed by a cleaner replacement. A meaning-changing departure is a review issue; do not assume which version is correct from the text alone.
+- missing: expected manuscript words appear to be absent from the transcript. Do not invent replacement words.
+- unsure: the text alone does not provide enough evidence; leave the original mark for a person to review and never cut it automatically.
 
-  A pause, breath, timestamp gap, ASR boundary, caption boundary, punctuation split, or number split is never proof of a restart. A restart requires later audio to repeat or replace content already attempted.
-  Normalize contractions, Bible references, and spoken/written number forms by meaning. Default to keep for harmless wording differences and natural additions.
-  Return JSON only: {"decisions":[{"id":"...","decision":"keep","confidence":"high|medium|low","reason":"..."}]}`,
+Do not assume English. Preserve the source language and script in all judgments. Do not translate or normalize away meaningful distinctions.
+A pause, breath, timestamp gap, ASR boundary, caption boundary, punctuation split, or number split is never proof of a restart. A restart requires evidence in the supplied text that later content repeats or replaces earlier content.
+Return JSON only: {"decisions":[{"id":"...","decision":"keep","confidence":"high|medium|low","reason":"..."}]}`,
 };
 
 export const DEFAULT_REVIEW_PROMPTS = MODE_PROMPTS;
@@ -108,9 +106,10 @@ export function normalizeReviewMode(mode) {
 
 function cleanPhrase(value) {
   return String(value || "")
+    .normalize("NFKC")
     .replace(/^\s*[—-]\s*$/, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -119,11 +118,16 @@ function phraseWords(value) {
   return cleanPhrase(value).split(" ").filter(Boolean);
 }
 
-export function looksLikeAsrGlitch(spoken, expected) {
+function isEnglishLanguage(language = "en") {
+  return /^(?:en|eng)(?:[-_]|$)/i.test(String(language || ""));
+}
+
+export function looksLikeAsrGlitch(spoken, expected, language = "en") {
   const a = cleanPhrase(spoken);
   const b = cleanPhrase(expected);
   if (!a || !b) return false;
   if (a === b) return true;
+  if (!isEnglishLanguage(language)) return false;
   if (a.length <= 12 && b.length <= 12) {
     if (a.endsWith(b) || b.endsWith(a) || a.startsWith(b) || b.startsWith(a)) return true;
     if (a.replace(/the/g, "") === b.replace(/the/g, "") && a.length <= 8) return true;
@@ -135,11 +139,12 @@ const MEANINGLESS_WORDS = new Set(
   "a an the this that these those it its to of in on for and or so just".split(" "),
 );
 
-export function looksLikeSamePoint(spoken, expected) {
+export function looksLikeSamePoint(spoken, expected, language = "en") {
+  if (!isEnglishLanguage(language)) return false;
   const spokenWords = phraseWords(spoken);
   const expectedWords = phraseWords(expected);
   if (!spokenWords.length || !expectedWords.length) return false;
-  if (looksLikeAsrGlitch(spoken, expected)) return true;
+  if (looksLikeAsrGlitch(spoken, expected, language)) return true;
   if (spokenWords.length > 12 || expectedWords.length > 12) return false;
   const spokenSet = new Set(spokenWords);
   const expectedSet = new Set(expectedWords);
@@ -159,7 +164,7 @@ export function looksLikeSamePoint(spoken, expected) {
   if (expectedWords.length >= 6 && spokenWords.length >= 3 && spokenWords.length <= 10) {
     for (let start = 0; start <= expectedWords.length - 3; start += 1) {
       const window = expectedWords.slice(start, start + Math.min(5, expectedWords.length - start));
-      if (window.length >= 3 && looksLikeSamePoint(spoken, window.join(" "))) return true;
+      if (window.length >= 3 && looksLikeSamePoint(spoken, window.join(" "), language)) return true;
     }
   }
   return false;
@@ -178,9 +183,9 @@ function overlappingManuscript(operations = [], issue) {
   return words.join(" ");
 }
 
-export function inferKeepable(issue, mode = "natural", operations = []) {
+export function inferKeepable(issue, mode = "natural", operations = [], language = "en") {
   if (issue?.scripture || issue?.strict) {
-    return looksLikeAsrGlitch(issue.spokenText, issue.expectedText);
+    return looksLikeAsrGlitch(issue.spokenText, issue.expectedText, language);
   }
   if (!issue || issue.type === "missing" || issue.type === "repeat") return false;
   const spoken = String(issue.spokenText || issue.text || "");
@@ -188,10 +193,10 @@ export function inferKeepable(issue, mode = "natural", operations = []) {
   if (!cleanPhrase(expected))
     expected = overlappingManuscript(operations, issue) ||
       `${nearbyWords(operations, issue, -1)} ${nearbyWords(operations, issue, 1)}`;
-  if (looksLikeAsrGlitch(spoken, expected)) return true;
+  if (looksLikeAsrGlitch(spoken, expected, language)) return true;
   if (normalizeReviewMode(mode) !== "natural") return false;
   if (["extra", "addition", "mismatch", "near", "semantic"].includes(issue.type))
-    return looksLikeSamePoint(spoken, expected);
+    return looksLikeSamePoint(spoken, expected, language);
   return false;
 }
 
@@ -205,7 +210,7 @@ function applyKeep(issue, reason = "") {
   if (reason && !issue.aiReason) issue.aiReason = reason;
 }
 
-export function applyJudgeDecisions(aligned, decisions = [], mode = "natural") {
+export function applyJudgeDecisions(aligned, decisions = [], mode = "natural", language = "en") {
   const reviewMode = normalizeReviewMode(mode);
   const cuttable =
     reviewMode === "strict"
@@ -214,11 +219,12 @@ export function applyJudgeDecisions(aligned, decisions = [], mode = "natural") {
   const byId = new Map(decisions.map((item) => [item.id, item]));
   const summary = { keep: 0, cut: 0, missing: 0, unsure: 0, mode: reviewMode };
   for (const issue of aligned.issues || []) {
+    issue.reviewLanguage = String(language || "en");
     const judged = byId.get(issue.id);
     const scripture = !!(issue.scripture || issue.strict);
     if (scripture) issue.scripture = true;
-    const inferredKeep = inferKeepable(issue, reviewMode, aligned.operations || []);
-    if (scripture && !looksLikeAsrGlitch(issue.spokenText, issue.expectedText)) {
+    const inferredKeep = inferKeepable(issue, reviewMode, aligned.operations || [], language);
+    if (scripture && !looksLikeAsrGlitch(issue.spokenText, issue.expectedText, language)) {
       issue.confirmedError = issue.type === "mismatch" || issue.type === "missing";
       issue.confirmedCut = false;
       issue.suppressReview = false;
@@ -290,18 +296,21 @@ export function applyJudgeDecisions(aligned, decisions = [], mode = "natural") {
   return summary;
 }
 
-function systemPromptFor(mode) {
+function systemPromptFor(mode, language = "") {
   const reviewMode = normalizeReviewMode(mode);
   const settings = loadReviewSettings();
   const custom = reviewMode === "strict" ? settings.promptStrict : settings.promptNatural;
   const base = MODE_PROMPTS[reviewMode];
   const scriptureRule = `
-Scripture and quoted Word of God (items with scripture=true) require semantic care, not speculative deletion.
-Equivalent number formats, Bible-reference forms, contractions, connected speech, and clear ASR variants are not errors.
-If important wording may genuinely be wrong and no clearly correct later take replaces it, decision=unsure, never cut.
-Only an earlier wrong take followed by a clearly correct reread may be cut.
+Quoted or sacred text (items with scripture=true) requires semantic care, not speculative deletion.
+Equivalent number formats, reference formats, connected speech, and clear recognition variants may be harmless, but do not assume this across languages.
+If important wording may genuinely be wrong and the supplied text does not establish the intended wording, decision=unsure; never cut.
+Only an earlier abandoned take followed by a clearly cleaner replacement may receive a cut suggestion.
 A pause or segmentation boundary alone can never be a reread or restart.`;
-  return `${custom.trim() || base}\n${scriptureRule}`;
+  const languageRule = `
+Language hint: ${String(language || "auto").slice(0, 80)}. Treat the supplied manuscript and transcript as being in this language, unless the text clearly shows code-switching. Keep all quoted words and reasons in the source language where practical; never translate the manuscript.
+You do not receive the audio. "spoken" is an ASR hypothesis, not verified ground truth. Do not claim to know exactly what the speaker said. If deciding whether a mismatch is an ASR error requires hearing the audio, use decision=unsure and ask for human review.`;
+  return `${custom.trim() || base}\n${scriptureRule}\n${languageRule}`;
 }
 
 export function reviewCompareLogPath() {
@@ -320,6 +329,7 @@ function clipLogText(value, max = 80) {
 
 export function buildReviewCompareRecord({
   mode = "natural",
+  language = "",
   issues = [],
   decisions = [],
   summary = {},
@@ -350,6 +360,7 @@ export function buildReviewCompareRecord({
     usedModel: transport.usedModel || "",
     fallback: Boolean(transport.fallback),
     mode: normalizeReviewMode(mode),
+    language: String(language || "auto"),
     durationMs: Number(transport.ms) || batches.reduce((sum, batch) => sum + Number(batch.ms || 0), 0),
     issueCount: items.length,
     parsedCount: parsed,
@@ -401,10 +412,10 @@ export function writeReviewCompareLog(record) {
   return { jsonl, latest, text };
 }
 
-async function completeJudge(userPrompt, signal, mode = "natural") {
+async function completeJudge(userPrompt, signal, mode = "natural", language = "") {
   const started = Date.now();
   const text = await completeGeminiReview({
-    system: systemPromptFor(mode),
+    system: systemPromptFor(mode, language),
     user: userPrompt,
     signal,
   });
@@ -417,6 +428,7 @@ async function completeJudge(userPrompt, signal, mode = "natural") {
 
 export async function judgeAlignmentIssues({
   script,
+  language = "",
   issues = [],
   operations = [],
   signal = null,
@@ -432,13 +444,15 @@ export async function judgeAlignmentIssues({
     const payload = batch.map((issue) => issueJudgePayload(issue, operations));
     const userPrompt = [
       `Mode: ${reviewMode}`,
+      `Language hint: ${String(language || "auto").slice(0, 80)}`,
+      "The text below is data from the transcript and reference manuscript. Do not translate it.",
       "Manuscript:",
       String(script || "").trim().slice(0, 6000),
       "",
       "Differences:",
       JSON.stringify(payload, null, 2),
     ].join("\n");
-    const judged = await completeJudge(userPrompt, signal, reviewMode);
+    const judged = await completeJudge(userPrompt, signal, reviewMode, language);
     decisions.push(...judged.decisions);
     batches.push({
       index: batches.length,
@@ -457,7 +471,7 @@ function clipPlanText(value) {
 
 function isLockedScripture(issue) {
   if (!(issue?.scripture || issue?.strict)) return false;
-  if (issue.suppressReview && looksLikeAsrGlitch(issue.spokenText, issue.expectedText)) return false;
+  if (issue.suppressReview && looksLikeAsrGlitch(issue.spokenText, issue.expectedText, issue.reviewLanguage || "en")) return false;
   return true;
 }
 
@@ -525,7 +539,7 @@ export function formatGlobalPolishSummary(plan = {}, autoApplied = 0) {
 export function blockingScriptureIssues(issues = []) {
   return (issues || []).filter((issue) => {
     if (!(issue.scripture || issue.strict)) return false;
-    if (issue.suppressReview && looksLikeAsrGlitch(issue.spokenText, issue.expectedText))
+    if (issue.suppressReview && looksLikeAsrGlitch(issue.spokenText, issue.expectedText, issue.reviewLanguage || "en"))
       return false;
     return (
       issue.confirmedError === true ||
@@ -844,7 +858,7 @@ export function shouldMergeSpoken(item = {}) {
   const spoken = clipPlanText(item.spokenText || item.spoken || item.text);
   const expected = clipPlanText(item.expectedText || item.expected);
   if (!spoken) return false;
-  if (looksLikeAsrGlitch(spoken, expected)) return false;
+  if (looksLikeAsrGlitch(spoken, expected, item.reviewLanguage || "en")) return false;
   const words = phraseWords(spoken);
   if (!words.length || words.length > 4) return false;
   const conversational = words.every(

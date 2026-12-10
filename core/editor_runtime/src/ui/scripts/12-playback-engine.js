@@ -906,6 +906,39 @@
       wireVideoEvents($("video"));
       wireVideoEvents($("videoAlt"));
       const previewAudioPlayers = new Map();
+      let previewAudioContext = null;
+      const previewMediaGainNodes = new WeakMap();
+      function previewGainNode(media) {
+        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!media || !AudioContextConstructor) return null;
+        if (previewMediaGainNodes.has(media)) return previewMediaGainNodes.get(media);
+        try {
+          previewAudioContext ||= new AudioContextConstructor();
+          const source = previewAudioContext.createMediaElementSource(media);
+          const gain = previewAudioContext.createGain();
+          source.connect(gain);
+          gain.connect(previewAudioContext.destination);
+          previewMediaGainNodes.set(media, gain);
+          return gain;
+        } catch (error) {
+          previewMediaGainNodes.set(media, null);
+          console.warn("Preview audio gain node unavailable; using media volume up to 100%:", error);
+          return null;
+        }
+      }
+      function setPreviewMediaGain(media, value, muted = false) {
+        const gainValue = clamp(Number(value || 0), 0, 8);
+        const node = previewGainNode(media);
+        if (node && previewAudioContext) {
+          media.volume = 1;
+          media.muted = !!muted;
+          node.gain.setTargetAtTime(muted ? 0 : gainValue, previewAudioContext.currentTime, 0.025);
+          if (previewAudioContext.state === "suspended") previewAudioContext.resume().catch(() => {});
+        } else {
+          media.volume = clamp(gainValue, 0, 1);
+          media.muted = !!muted;
+        }
+      }
       let previewAudioSyncGeneration = 0;
       function stopComparisonPreview() {
         const compare = $("denoiseCompare");
@@ -947,8 +980,7 @@
             const desired = control.desired;
             if (!desired) return;
             if (!desired.active) { control.stop(); return; }
-            player.volume = clamp(Number(desired.options.volume ?? 1), 0, 1);
-            player.muted = !!desired.options.silent;
+            setPreviewMediaGain(player, Number(desired.options.volume ?? 1), !!desired.options.silent);
             applyMediaPlaybackRate(player, Number(desired.options.speed ?? 1));
             if (player.readyState != null && player.readyState < 1) return;
             if (player.seeking) return;
@@ -1079,14 +1111,13 @@
             Number(mainSettings?.volume ?? 1) *
             clipFadeGain(mainSettings, mainClip, state.currentTime);
         const vMuted = !mainClip || !mainTrackVisible || !state.avLinked || !!mainMuted || !!denoisedAudio || !!rulerScrub;
-        const vVol = clamp(mainGain, 0, 1);
         const active = getActiveVideo();
         const standby = getStandbyVideo();
-        if (active) { active.muted = vMuted; active.volume = vVol; }
+        if (active) setPreviewMediaGain(active, mainGain, vMuted);
         // Decoder roles swap at every prefetched pause cut. Only the current
         // standby may be silenced/paused; videoAlt is sometimes the active one.
         if (standby && standby !== active) {
-          standby.pause(); standby.muted = true; standby.volume = 0;
+          standby.pause(); setPreviewMediaGain(standby, 0, true);
         }
         const main = previewAudioPlayer(
           "main",
@@ -1101,7 +1132,7 @@
             : 0;
           syncOneAudio(main, sourceTime, active, {
             mappingKey: mainClip ? `${Number(mainClip.sourceStart || 0) - mainClip.start * Number(state.audio.speed || 1)}` : "",
-            volume: mainMuted ? 0 : Math.min(1, mainGain),
+            volume: mainMuted ? 0 : mainGain,
             speed: state.audio.speed,
           }, generation);
         } else {

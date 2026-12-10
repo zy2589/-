@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from PIL import Image, ImageDraw, ImageFont, ImageTk, ImageFilter
+from PIL import Image, ImageDraw, ImageFont, ImageTk, ImageFilter, ImageChops
 from desktop_ui import PALETTES, apply_appearance, bind_scale_wheel
 
 ORANGE = '#e15f35'
@@ -78,14 +78,34 @@ def normalize_manual_title_lines(title, lines):
     translate = str.maketrans({'“':'"','”':'"','‘':"'",'’':"'",'—':'-','–':'-'})
     normalize = lambda value: unicodedata.normalize('NFKC', str(value)).translate(translate)
     normalized_title = ' '.join(normalize(title).split())
-    cleaned = [' '.join(normalize(line).split()) for line in lines]
-    if not cleaned or any(not line for line in cleaned):
+    line_characters = [''.join(normalize(line).split()) for line in lines]
+    if not line_characters or any(not line for line in line_characters):
         raise ValueError('标题分行不能为空。')
-    if len(cleaned) > 4:
+    if len(line_characters) > 4:
         raise ValueError('标题最多手动分成 4 行。')
-    if ' '.join(cleaned) != normalized_title:
+    compact_title = ''.join(normalized_title.split())
+    if ''.join(line_characters) != compact_title:
         raise ValueError('手动分行只能调整换行，文字必须与“视频名称”完全一致。')
-    return cleaned
+    # Newlines may split languages that do not use spaces between words. Work
+    # from the source title and insert the requested breaks by character count
+    # so original spaces and punctuation stay exactly as entered.
+    cursor = 0
+    result = []
+    for requested_line in line_characters:
+        remaining = len(requested_line)
+        current = []
+        copied = 0
+        while cursor < len(normalized_title) and copied < remaining:
+            character = normalized_title[cursor]
+            cursor += 1
+            if character.isspace():
+                if copied:
+                    current.append(' ')
+                continue
+            current.append(character)
+            copied += 1
+        result.append(''.join(current).strip())
+    return result
 
 
 def replace_title(template, title, language=None):
@@ -317,7 +337,16 @@ def render(design, green_preview=False, output_size='1080x1920'):
     # renderer, so never let that stale color override the selected theme.
     background='#000000' if dark else '#ffffff'
     image=Image.new('RGBA',(1080*scale,1920*scale),'#1c3e30' if green_preview else (0,0,0,0))
-    pad=int(design.get('padding',16))*scale;radius=max(0,int(design.get('radius',20))*scale)
+    pad=int(design.get('padding',16))*scale
+    saved_radius=max(0,int(design.get('radius',20)))
+    plate_shape=design.get('plate_shape')
+    # The earlier rectangular-plates button saved radius=0. Upgrade those
+    # existing templates to the rounded-rectangle reference while respecting
+    # an explicit zero-radius choice made by the new UI.
+    if plate_shape=='rect' and saved_radius==0 and not design.get('plate_radius_mode'):
+        saved_radius=16
+    radius=saved_radius*scale
+    if plate_shape=='pill':radius=max(radius,pad*2)
 
     def paint(rows,start,footer=False):
         y=start;blocks=[];letters=[]
@@ -356,13 +385,38 @@ def render(design, green_preview=False, output_size='1080x1920'):
             multiplier=spacing_value(design.get('footer_line_spacing',design.get('line_spacing',1)) if footer else design.get('line_spacing',1))
             y+=height*multiplier+(22*scale if footer else pad*2+design.get('gap',0)*scale)
         mask=Image.new('L',image.size);painter=ImageDraw.Draw(mask)
-        for i,block in enumerate(blocks):
-            painter.rectangle(block,fill=255)
-            if i and blocks[i-1][3]<block[1]:
-                previous=blocks[i-1];painter.rectangle((max(previous[0],block[0]),previous[3],min(previous[2],block[2]),block[1]),fill=255)
-        if radius:mask=mask.filter(ImageFilter.GaussianBlur(radius/2)).point(lambda v:255 if v>=128 else 0)
+        if plate_shape=='rect' and blocks:
+            bounds=(min(block[0] for block in blocks),
+                    min(block[1] for block in blocks),
+                    max(block[2] for block in blocks),
+                    max(block[3] for block in blocks))
+            corner_radius=min(radius,(bounds[2]-bounds[0])/2,(bounds[3]-bounds[1])/2)
+            painter.rounded_rectangle(bounds,radius=corner_radius,fill=255)
+        else:
+            for i,block in enumerate(blocks):
+                painter.rectangle(block,fill=255)
+                if i and blocks[i-1][3]<block[1]:
+                    previous=blocks[i-1];painter.rectangle((max(previous[0],block[0]),previous[3],min(previous[2],block[2]),block[1]),fill=255)
+            if radius:mask=mask.filter(ImageFilter.GaussianBlur(radius/2)).point(lambda v:255 if v>=128 else 0)
         if design.get('show_plates', True):
-            image.paste(Image.new('RGBA',image.size,background),(0,0),mask)
+            plate=design.get('plate_color',background)
+            try:
+                rgb=tuple(int(str(plate).lstrip('#')[i:i+2],16) for i in (0,2,4))
+            except (TypeError,ValueError):
+                rgb=(255,255,255) if not dark else (0,0,0)
+            try:plate_alpha=max(0,min(100,int(design.get('plate_alpha',100))))
+            except (TypeError,ValueError):plate_alpha=100
+            image.paste(Image.new('RGBA',image.size,(*rgb,round(255*plate_alpha/100))),(0,0),mask)
+            try:border_width=max(0,min(16,int(design.get('plate_border_width',0))))*scale
+            except (TypeError,ValueError):border_width=0
+            if border_width:
+                border_color=design.get('plate_border_color','#FFFFFF')
+                try:
+                    border_rgb=tuple(int(str(border_color).lstrip('#')[i:i+2],16) for i in (0,2,4))
+                except (TypeError,ValueError):border_rgb=(255,255,255)
+                inner=mask.filter(ImageFilter.MinFilter(max(3,border_width*2+1)))
+                outline=ImageChops.subtract(mask,inner)
+                image.paste(Image.new('RGBA',image.size,(*border_rgb,255)),(0,0),outline)
         draw=ImageDraw.Draw(image)
         for x,baseline,text,face,color in letters:draw.text((x,baseline),text,font=face,fill=color,anchor='ls')
 
@@ -380,9 +434,10 @@ def render(design, green_preview=False, output_size='1080x1920'):
         except AttributeError:
             auto_spans=[]
         auto_spans.extend(salient_title_spans(text,design.get('template_language','en')))
+        free_spans=[match.span() for match in FREE_HIGHLIGHT_PATTERN.finditer(text)]
         runs=[]
         for j,char in enumerate(text):
-            color=highlight if role=='phone' or role=='cta' or text.startswith('+') or text.strip()=='LINK IN MY BIO' or any(match.start()<=j<match.end() for match in re.finditer('FREE',text,re.IGNORECASE)) or any(
+            color=highlight if role=='phone' or role=='cta' or text.startswith('+') or text.strip()=='LINK IN MY BIO' or any(start<=j<end for start,end in free_spans) or any(
                 isinstance(span,(list,tuple)) and len(span)>=2 and int(span[0])<=j<int(span[1])
                 for span in auto_spans) else normal
             spec={'color':color}
@@ -401,27 +456,31 @@ def render(design, green_preview=False, output_size='1080x1920'):
 # offered by the downloader.  The selected row language controls matching.
 RELIGIOUS_TERMS = {
     'en': (r"GOD(?:['’]s?)?", r"JESUS(?:['’]s?)?", r"HOLY\s+SPIRIT(?:['’]s?)?"),
-    'fr': ('DIEU', 'JÉSUS', 'SAINT[\s-]+ESPRIT', 'ESPRIT[\s-]+SAINT'),
-    'es': ('DIOS', 'JES[ÚU]S', 'ESPÍRITU\s+SANTO'),
-    'pt': ('DEUS', 'JESUS', 'ESPÍRITO\s+SANTO'),
-    'de': (r'GOTT(?:ES)?', 'JESUS', 'HEILIGER\s+GEIST'),
-    'it': ('DIO', 'GES[ÙU]', 'SPIRITO\s+SANTO'),
-    'nl': ('GOD', 'JEZUS', 'HEILIGE\s+GEEST'),
-    'ar': ('الله', 'يسوع', 'عيسى', 'الروح\s+القدس'),
+    'fr': ('DIEU', 'JÉSUS', r'SAINT[\s-]+ESPRIT', r'ESPRIT[\s-]+SAINT'),
+    'es': ('DIOS', r'JES[ÚU]S', r'ESPÍRITU\s+SANTO'),
+    'pt': ('DEUS', 'JESUS', r'ESPÍRITO\s+SANTO'),
+    'de': (r'GOTT(?:ES)?', 'JESUS', r'HEILIGER\s+GEIST'),
+    'it': ('DIO', r'GES[ÙU]', r'SPIRITO\s+SANTO'),
+    'nl': ('GOD', 'JEZUS', r'HEILIGE\s+GEEST'),
+    'ar': ('الله', 'يسوع', 'عيسى', r'الروح\s+القدس'),
     'ja': ('神', 'イエス(?:・キリスト)?', '聖霊'),
     'ko': ('하나님', '하느님', '예수님?', '성령'),
-    'hi': ('परमेश्वर', 'ईश्वर', 'भगवान', 'यीशु', 'ईसा(?:\s+मसीह)?', 'पवित्र\s+आत्मा'),
-    'id': ('ALLAH', 'TUHAN', 'YESUS', 'ROH\s+KUDUS'),
-    'vi': ('ĐỨC\s+CHÚA\s+TRỜI', 'THIÊN\s+CHÚA', 'CHÚA\s+GIÊ[- ]?SU', 'CHÚA\s+GIÊ[- ]?XU', 'ĐỨC\s+THÁNH\s+LINH', 'CHÚA'),
+    'hi': ('परमेश्वर', 'ईश्वर', 'भगवान', 'यीशु', r'ईसा(?:\s+मसीह)?', r'पवित्र\s+आत्मा'),
+    'id': ('ALLAH', 'TUHAN', 'YESUS', r'ROH\s+KUDUS'),
+    'vi': (r'ĐỨC\s+CHÚA\s+TRỜI', r'THIÊN\s+CHÚA', r'CHÚA\s+GIÊ[- ]?SU', r'CHÚA\s+GIÊ[- ]?XU', r'ĐỨC\s+THÁNH\s+LINH', 'CHÚA'),
     'th': ('พระเจ้า', 'พระเยซู', 'พระวิญญาณบริสุทธิ์'),
-    'fil': ('DIYOS', 'HESUS', 'JESUS', 'BANAL\s+NA\s+ESPIRITU', 'ESPIRITU\s+SANTO'),
-    'ru': ('БОГ(?:А|У|ОМ|Е)?', 'ИИСУС(?:А|У|ОМ|Е)?', 'СВЯТ(?:ОЙ|ОГО)\s+ДУХ(?:А)?'),
+    'fil': ('DIYOS', 'HESUS', 'JESUS', r'BANAL\s+NA\s+ESPIRITU', r'ESPIRITU\s+SANTO'),
+    'ru': (r'БОГ(?:А|У|ОМ|Е)?', r'ИИСУС(?:А|У|ОМ|Е)?', r'СВЯТ(?:ОЙ|ОГО)\s+ДУХ(?:А)?'),
     'zh-Hans': ('上帝', '神', '耶稣', '圣灵'),
     'zh-Hant': ('上帝', '神', '耶穌', '聖靈'),
 }
 
 # Preserve multiword English terms as a single layout unit during wrapping.
 KEYWORD_PATTERN = r"\b(?:GOD|JESUS|LORD)\b(?:['’]s?)?|\bHoly\s+Spirit\b(?:['’]s?)?"
+FREE_HIGHLIGHT_PATTERN = re.compile(
+    r"\b(?:FREE|GRATUIT(?:E|ES|S)?|GRATIS|GRÁTIS|GRATUIT[OA](?:S)?)\b",
+    re.IGNORECASE,
+)
 
 
 def salient_title_spans(text, language='en'):
@@ -558,6 +617,10 @@ class LocalEditor:
         bind_scale_wheel(self.title_spacing_scale, step=0.05)
         self.title_spacing_scale.set(1.2);self.title_spacing_scale.pack(side='left',padx=4)
         ttk.Entry(style,textvariable=self.spacing,width=5).pack(side='left')
+        plate_shape_row=ttk.Frame(left);plate_shape_row.pack(fill='x',pady=(0,6))
+        ttk.Button(plate_shape_row,text='标题和引流底板改成圆角长方形',
+                   command=self.rectangular_plates).pack(side='left')
+        ttk.Label(plate_shape_row,text='两块底板分别包住各自文字，可调圆角').pack(side='left',padx=8)
         fontbar=ttk.Frame(left);fontbar.pack(fill='x',pady=3)
         ttk.Label(fontbar,text='标题字体').pack(side='left')
         self.font_choices=system_fonts()
@@ -591,7 +654,9 @@ class LocalEditor:
         self.phone_input=tk.StringVar(value='')
         phone_row=ttk.Frame(left);phone_row.pack(fill='x',pady=(0,3))
         ttk.Label(phone_row,text='导出号码').pack(side='left')
-        ttk.Entry(phone_row,textvariable=self.phone_input,width=20).pack(side='left',padx=4)
+        phone_entry=ttk.Entry(phone_row,textvariable=self.phone_input,width=20)
+        phone_entry.pack(side='left',padx=4)
+        phone_entry.bind('<FocusOut>',self.format_phone_entry,add='+')
         ttk.Label(phone_row,text='标题单独导出时留空，只导出标题').pack(side='left')
         self.footer = tk.Text(left, height=5, font=('Arial', 11))
         self.footer.configure(background=PALETTES['深色']['field'], foreground=PALETTES['深色']['fg'],
@@ -625,6 +690,7 @@ class LocalEditor:
         self.text.insert('1.0', 'Jesus Is Coming - And These Are the 4 Doors God Is About to Shut Forever')
         self.lock_footer()
         self.arrange(2)
+        self.radius.trace_add('write',lambda *_:self._radius_plate_mode_changed())
         for variable in (self.top,self.radius,self.gap,self.padding,self.footer_size,self.phone_size,self.link_size,self.spacing,self.footer_spacing):
             variable.trace_add('write',lambda *_:self.preview())
         self.layout.trace_add('write',lambda *_:self.live_layout())
@@ -634,6 +700,23 @@ class LocalEditor:
         except tk.TclError:pass
         self.preview()
         return 'break'
+
+    def rectangular_plates(self):
+        self.design['plate_shape']='rect'
+        self.design['plate_radius_mode']='rounded'
+        if self.radius.get() <= 0:self.radius.set(16)
+        self.preview()
+
+    def format_phone_entry(self,event=None):
+        from page_cache import format_phone
+        value=self.phone_input.get().strip()
+        formatted=format_phone(value)
+        if formatted and formatted!=value:self.phone_input.set(formatted)
+
+    def _radius_plate_mode_changed(self):
+        # Radius is an independent style property. Editing it must not switch
+        # a rectangular plate back to the old per-line/irregular plate shape.
+        return
 
     def collect(self):
         from page_cache import normalize_contacts
@@ -881,6 +964,12 @@ class LocalEditor:
     def show_design(self,design):
         self.loading=True
         self.design=copy.deepcopy(design)
+        if self.design.get('plate_shape')=='rect':
+            try:saved_radius=int(self.design.get('radius',20))
+            except (TypeError,ValueError):saved_radius=0
+            if saved_radius<=0 and not self.design.get('plate_radius_mode'):
+                self.design['radius']=16
+            self.design['plate_radius_mode']='rounded'
         for key in ('font_path','footer_font_path'):
             old_path=self.design.get(key)
             if old_path and not Path(old_path).is_file():

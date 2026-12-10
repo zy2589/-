@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {seedUserPreference} from './user-seeds.mjs';
-const keys=new Set(['exportFormat','exportResolution','exportFps','exportCodec','exportBitrate','exportQuality','exportRf','exportColorSpace','encoderDevice','directory','ccProofread']);
+const keys=new Set(['exportFormat','exportResolution','exportFps','exportCodec','exportBitrate','exportQuality','exportRf','exportColorSpace','encoderDevice','directory','ccProofread','naturalCaptionPunctuation','captionWorkflowPreferencesVersion']);
 export function exportPreferencesStore(root){
  const file=path.join(root,'export-preferences.json');
  const load=()=>{seedUserPreference(file,'export-preferences.json');return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}};

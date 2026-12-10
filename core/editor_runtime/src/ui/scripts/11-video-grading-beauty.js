@@ -89,6 +89,7 @@ function selectedVideoGrade(create = false) {
         });
         document.querySelectorAll("[data-grade-preset]").forEach((button) => { button.disabled = !available; });
         if ($("resetColor")) $("resetColor").disabled = !available;
+        syncLutPresetSelection?.();
       }
       function applyVideoCss() {
         const activeMain = activeMainVideoClip?.();

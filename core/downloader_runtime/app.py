@@ -287,6 +287,39 @@ def drive_auth_options(cookie, temporary):
     return auth
 
 
+def drive_browser_cookie_file(browser_auth, temporary):
+    """Export a user's selected Google browser session to a task-local cookie file."""
+    from yt_dlp.cookies import extract_cookies_from_browser
+    jar = None
+    browser_error = None
+    browsers = (browser_auth,) if isinstance(browser_auth, str) else ('firefox', 'edge', 'chrome')
+    for browser in browsers:
+        try:
+            candidate = extract_cookies_from_browser(browser)
+            if any(cookie.domain == '.google.com' or cookie.domain.endswith('.google.com')
+                   for cookie in candidate):
+                jar = candidate
+                break
+        except Exception as exc:
+            browser_error = exc
+    if jar is None:
+        detail = str(browser_error or '').strip()
+        if 'failed to decrypt with dpapi' in detail.casefold() or '10927' in detail:
+            raise RuntimeError(
+                'Chrome Cookie 使用 DPAPI/应用绑定加密，当前 yt-dlp 无法解密；退出 Chrome 不能解决。'
+                '请在已登录同一 Google 账号的 Firefox/Edge 中重试，或导入该账号的 Netscape Cookie 文件。'
+                f'\n详情：{detail}') from browser_error
+        raise RuntimeError(
+            '没有从浏览器读取到 Google 登录 Cookie。请在“更多设置 → 使用浏览器登录状态”选择已登录且有权限的浏览器，'
+            '或导入该账号的 Netscape 格式 Google Cookie 文件。'
+            + (f'\n浏览器读取详情：{detail}' if detail else '')) from browser_error
+    temporary = Path(temporary)
+    temporary.mkdir(parents=True, exist_ok=True)
+    cookie_file = temporary / 'google-drive-browser-cookies.txt'
+    jar.save(str(cookie_file))
+    return cookie_file
+
+
 def gdrive_confirmation_url(contents, response_url):
     """Resolve Google Drive large-file virus-scan confirmation forms and links."""
     from bs4 import BeautifulSoup
@@ -352,11 +385,12 @@ def gdrive_confirmation_fallback(url, cookie='', timeout=(20, 120)):
     raise RuntimeError('Google Drive 确认链接跳转次数过多')
 
 
-def drive_download_with_auth_retry(call, *, cookie, temporary, browser_auth=False, retry_args, **kwargs):
+def drive_download_with_auth_retry(call, *, cookie, temporary, browser_auth=False,
+                                   retry_args, retry_if_empty=None, **kwargs):
     """Retry a Drive URL retrieval failure once using the user's browser cookies."""
     from gdown.exceptions import FileURLRetrievalError
     try:
-        return resolve_with_retry(call, **retry_args, **kwargs)
+        result = resolve_with_retry(call, **retry_args, **kwargs)
     except FileURLRetrievalError as first_error:
         # Resolve Drive's large-file warning page with the same credentials
         # as the download attempt. The warning may be shown even for public files.
@@ -375,54 +409,32 @@ def drive_download_with_auth_retry(call, *, cookie, temporary, browser_auth=Fals
             if target:
                 return resolve_with_retry(call, **retry_args, **{**kwargs, 'url': target})
             raise first_error
-        # gdown's browser-cookie import handles Firefox and older Chromium
-        # profiles. Windows Chrome 127+ encrypts cookies so extraction may fail.
+    else:
+        if (retry_if_empty is None or not retry_if_empty(result)
+                or cookie or not browser_auth):
+            return result
+        # Drive may return HTTP 200 with no folder children when an anonymous
+        # request receives a sign-in shell. Retry that case with browser auth.
+        first_error = FileURLRetrievalError('Google Drive returned no visible folder items.')
+
+    try:
+        cookie_file = drive_browser_cookie_file(browser_auth, temporary)
+        auth = {'use_cookies': True, 'cookies_file': str(cookie_file)}
+        authenticated_kwargs = {**kwargs, **auth}
         try:
-            from yt_dlp.cookies import extract_cookies_from_browser
-            jar = None
-            browser_error = None
-            browsers = (browser_auth,) if isinstance(browser_auth, str) else ('firefox', 'edge', 'chrome')
-            for browser in browsers:
-                try:
-                    candidate = extract_cookies_from_browser(browser)
-                    if any(cookie.domain == '.google.com' or cookie.domain.endswith('.google.com')
-                           for cookie in candidate):
-                        jar = candidate
-                        break
-                except Exception as exc:
-                    browser_error = exc
-                    continue
-            if jar is None:
-                if browser_error and ('failed to decrypt with dpapi' in str(browser_error).casefold()
-                                      or '10927' in str(browser_error)):
-                    raise RuntimeError(
-                        'Chrome Cookie 使用 DPAPI/应用绑定加密，当前 yt-dlp 无法解密；退出 Chrome 不能解决。'
-                        '请在 Chrome 中登录有权访问文件的 Google 账号，用 Chrome Web Store 的本地 Cookie 导出扩展导出 Google Cookie，'
-                        '然后在“更多设置 → 选择 Google Cookie 文件…”导入。'
-                        f'\n详情：{browser_error}') from browser_error
-                raise RuntimeError(
-                    '没有从浏览器读取到 Google 登录 Cookie。若文件在浏览器中能打开，请在已登录且有权限的 Chrome 中'
-                    '导出 Google Cookie 文件，再到“更多设置 → 选择 Google Cookie 文件…”导入。'
-                    '若浏览器也无法打开，请让文件所有者将共享权限设为“知道链接的任何人”；若 Drive 提示下载次数过多，则需等待配额恢复。'
-                    + (f'\n浏览器读取详情：{browser_error}' if browser_error else ''))
-            temporary = Path(temporary)
-            temporary.mkdir(parents=True, exist_ok=True)
-            cookie_file = temporary / 'google-drive-browser-cookies.txt'
-            jar.save(str(cookie_file))
-            auth = {'use_cookies': True, 'cookies_file': str(cookie_file)}
-            try:
-                return resolve_with_retry(call, **retry_args, **kwargs, **auth)
-            except FileURLRetrievalError:
-                target = gdrive_confirmation_fallback(kwargs['url'], cookie_file)
-                if not target:
-                    raise
-                return resolve_with_retry(call, **retry_args, **{**kwargs, 'url': target}, **auth)
-        except Exception as auth_error:
-            raise RuntimeError(
-                f'{first_error}\n\n已尝试自动读取浏览器 Google 登录状态，但未能使用。'
-                f'若自动读取失败，请在“更多设置 → 使用浏览器登录状态”选择已登录的浏览器，'
-                f'或导入 Netscape 格式的 Google Cookie 文件。\n自动读取详情：{auth_error}'
-            ) from first_error
+            return resolve_with_retry(call, **retry_args, **authenticated_kwargs)
+        except FileURLRetrievalError:
+            target = gdrive_confirmation_fallback(kwargs['url'], cookie_file)
+            if not target:
+                raise
+            authenticated_kwargs['url'] = target
+            return resolve_with_retry(call, **retry_args, **authenticated_kwargs)
+    except Exception as auth_error:
+        raise RuntimeError(
+            f'{first_error}\n\n已尝试自动读取浏览器 Google 登录状态，但未能使用。'
+            f'若自动读取失败，请在“更多设置 → 使用浏览器登录状态”选择已登录的浏览器，'
+            f'或导入 Netscape 格式的 Google Cookie 文件。\n自动读取详情：{auth_error}'
+        ) from first_error
 
 
 def resolve_with_retry(call, stop_event, on_retry=None, **kwargs):
@@ -1221,6 +1233,7 @@ class App:
         except (TypeError, ValueError):
             saved_denoise = 30
         self.global_denoise = tk.IntVar(value=saved_denoise)
+        self._denoise_save_after = None
         if not self.embedded:
             root.title('剪辑助手')
             screen_height=root.winfo_screenheight()
@@ -1286,6 +1299,8 @@ class App:
                                        style='Horizontal.TScale',
                                        command=self._update_denoise_label)
         self.denoise_scale.pack(side='left', fill='x', expand=True, padx=(4, 8))
+        self.denoise_scale.bind('<ButtonRelease-1>',lambda _event:self._flush_global_denoise(),add='+')
+        self.denoise_scale.bind('<KeyRelease>',lambda _event:self._flush_global_denoise(),add='+')
         bind_scale_wheel(self.denoise_scale, step=1)
         ToolTip(self.denoise_scale, '剪辑页和下载区共用同一个 DeepFilterNet 引擎；这里设置全局强度，每行也可单独覆盖。')
         self.denoise_label = ttk.Label(noise_row, text='30%', width=5, style='Muted.TLabel')
@@ -1304,7 +1319,7 @@ class App:
         self._script_edit_after=None
         self.page_vars=[];self.language_vars=[];self.title_layout_vars=[];self.denoise_vars=[];self.denoise_picks=[];self.auto_page_values=[];self.auto_page_people=[];self.page_match_issues=[]
         self.suggested_page_values=[];self.match_jobs={};self.page_entries=[]
-        self.title_entries=[];self.title_font_paths=[];self.title_color_ranges=[]
+        self.title_entries=[];self.title_clean_after=[];self.title_font_paths=[];self.title_color_ranges=[]
         self.title_background_ranges=[];self.title_effects=[]
         self.title_last_values=[];self.title_selection_ranges=[];self.title_manual_lines=[]
         self.phone_vars=[];self.phone_source_numbers=[];self.original_phone_values=[];self.auto_phone_values=[]
@@ -1318,6 +1333,7 @@ class App:
         self.title_font_interaction=False;self.title_font_interaction_after=None
         self.title_preview_palette=None;self.title_preview_background_palette=None;self.title_preview_hint=None
         self.title_preview_after=None;self.title_preview_hide_after=None
+        self.title_preview_render_after=None;self.title_preview_anchor_rect=None
         for variable in (self.theme,self.layout,self.resolution):
             variable.trace_add('write',lambda *_:self.refresh_active_title_preview())
         table=ttk.Frame(task_content);table.pack(fill='both',expand=True)
@@ -1490,6 +1506,25 @@ class App:
 
     def _update_denoise_label(self, _value=None):
         self.denoise_label.configure(text=f'{int(float(self.global_denoise.get()))}%')
+        if self._denoise_save_after is not None:
+            try:self.root.after_cancel(self._denoise_save_after)
+            except tk.TclError:pass
+        self._denoise_save_after=self.root.after(300,self._save_global_denoise)
+
+    def _save_global_denoise(self):
+        self._denoise_save_after=None
+        try:
+            update_settings(self.settings_path,denoise_strength=max(0,min(100,int(self.global_denoise.get()))))
+        except OSError as exc:
+            if hasattr(self,'status'):
+                try:self.status.configure(text=f'全局降噪参数未能保存：{exc}')
+                except tk.TclError:pass
+
+    def _flush_global_denoise(self):
+        if self._denoise_save_after is not None:
+            try:self.root.after_cancel(self._denoise_save_after)
+            except tk.TclError:pass
+        self._save_global_denoise()
 
     def _open_editor(self):
         if self.editor_callback:
@@ -1552,7 +1587,7 @@ class App:
         self.rows.append((name,title,link));self.page_vars.append(page);self.language_vars.append(language);self.phone_vars.append(phone);self.title_layout_vars.append(title_layout)
         self.script_vars.append(script);self.create_project_vars.append(create_project)
         self.row_statuses.append('待下载')
-        self.title_entries.append(None);self.title_font_paths.append('');self.title_color_ranges.append([])
+        self.title_entries.append(None);self.title_clean_after.append(None);self.title_font_paths.append('');self.title_color_ranges.append([])
         self.title_background_ranges.append([]);self.title_effects.append('')
         self.title_last_values.append(title.get());self.title_selection_ranges.append(None)
         self.title_manual_lines.append(None)
@@ -1626,8 +1661,10 @@ class App:
             entry.bind('<KeyRelease>',lambda _,i=index:self.preview_folder(i),add='+')
         title_entry.bind('<Leave>',lambda _:self.schedule_title_preview_close(),add='+')
         title_entry.bind('<FocusOut>',lambda _,i=index:self.clean_title_field(i),add='+')
+        title_entry.bind('<KeyRelease>',lambda _,i=index:self._schedule_title_cleanup(i),add='+')
+        title_entry.bind('<FocusIn>',lambda _,i=index:self.root.after_idle(lambda:self.schedule_title_preview(i,0)),add='+')
         title_entry.bind('<ButtonRelease-1>',lambda _,i=index:self.root.after_idle(lambda:self._capture_title_selection(i)),add='+')
-        title_entry.bind('<ButtonRelease-1>',lambda _,i=index:self.schedule_title_preview(i,100),add='+')
+        title_entry.bind('<ButtonRelease-1>',lambda _,i=index:self.schedule_title_preview(i,0),add='+')
         title_entry.bind('<KeyRelease>',lambda _,i=index:self.root.after_idle(lambda:self._capture_title_selection(i)),add='+')
         title.trace_add('write',lambda *_,i=index:self.refresh_title_preview(i))
         title_layout.trace_add('write',lambda *_,i=index:self._title_layout_changed(i))
@@ -1682,6 +1719,12 @@ class App:
             self.schedule_title_preview(index,180)
 
     def clean_title_field(self, index):
+        if 0 <= index < len(self.title_clean_after):
+            pending=self.title_clean_after[index]
+            if pending is not None:
+                try:self.root.after_cancel(pending)
+                except tk.TclError:pass
+                self.title_clean_after[index]=None
         title = self.rows[index][1]
         raw = title.get()
         cleaned = clean_video_title(raw)
@@ -1699,10 +1742,24 @@ class App:
             was_paused = self.history_paused
             self.history_paused = True
             self.title_manual_lines[index] = manual_lines
+            entry=self.title_entries[index]
+            try:cursor=len(clean_video_title(raw[:entry.index(tk.INSERT)]))
+            except (tk.TclError,AttributeError):cursor=len(cleaned)
             title.set(cleaned)
+            try:entry.icursor(min(cursor,len(cleaned)))
+            except (tk.TclError,AttributeError):pass
             self.history_paused = was_paused
             self.record_edit()
             self.status.config(text='已清理视频名称中的星号和 # 标签。')
+
+    def _schedule_title_cleanup(self,index):
+        if not 0 <= index < len(self.title_clean_after):return
+        pending=self.title_clean_after[index]
+        if pending is not None:
+            try:self.root.after_cancel(pending)
+            except tk.TclError:pass
+        self.title_clean_after[index]=self.root.after(
+            700,lambda i=index:self.clean_title_field(i))
 
     def _title_layout_changed(self,index):
         # Explicit manual breaks take precedence over the automatic line-count
@@ -1733,13 +1790,28 @@ class App:
     def _sync_title_manual_editor(self,lines):
         editor=self.title_preview_manual_text
         if editor is None or not editor.winfo_exists():return
+        target='\n'.join(lines)
+        if editor.get('1.0','end-1c')==target:return
         try:
             if self.root.focus_get() is editor:return
         except tk.TclError:pass
         self.title_preview_manual_syncing=True
-        editor.delete('1.0','end')
-        if lines:editor.insert('1.0','\n'.join(lines))
-        self.title_preview_manual_syncing=False
+        try:
+            editor.delete('1.0','end')
+            if target:editor.insert('1.0',target)
+            editor.edit_modified(False)
+        finally:
+            self.title_preview_manual_syncing=False
+
+    def _title_manual_text_modified(self,_event=None):
+        editor=self.title_preview_manual_text
+        if editor is None or self.title_preview_manual_syncing:return
+        try:
+            modified=editor.edit_modified()
+            if modified:editor.edit_modified(False)
+        except tk.TclError:
+            return
+        if modified:self._title_manual_lines_changed()
 
     def _title_manual_lines_changed(self,_event=None):
         if self.title_preview_manual_syncing or self.title_preview_manual_text is None:return
@@ -1902,7 +1974,7 @@ class App:
         # The ttk combobox list is a separate native popup window. When it opens,
         # the pointer leaves this override-redirect preview; keep the preview
         # alive long enough for a font choice to complete.
-        if self.title_font_interaction:
+        if self.title_font_interaction or self._title_preview_has_focus():
             return
         if self.title_preview_after is not None:
             try:self.root.after_cancel(self.title_preview_after)
@@ -1915,8 +1987,14 @@ class App:
 
     def hide_title_preview(self):
         self.title_preview_hide_after=None
+        if self._title_preview_has_focus():return
+        if self.title_preview_render_after is not None:
+            try:self.root.after_cancel(self.title_preview_render_after)
+            except tk.TclError:pass
+            self.title_preview_render_after=None
         self._end_title_font_interaction()
         self.title_preview_index=None
+        self.title_preview_anchor_rect=None
         if self.title_preview_popup is not None:
             try:self.title_preview_popup.destroy()
             except tk.TclError:pass
@@ -1925,6 +2003,15 @@ class App:
         self.title_preview_manual_text=None;self.title_preview_manual_syncing=False
         self.title_preview_palette=None;self.title_preview_hint=None
         self.title_preview_photo=None
+
+    def _title_preview_has_focus(self):
+        popup=self.title_preview_popup
+        if popup is None:return False
+        try:
+            focus=self.root.focus_get()
+            return focus is not None and focus.winfo_toplevel() is popup
+        except tk.TclError:
+            return False
 
     def title_preview_design(self,index):
         from page_cache import page_design,read_pages,read_style,page_number_for_position
@@ -1972,14 +2059,151 @@ class App:
             return ''
         return '' if formatted==automatic else formatted
 
-    def show_title_preview(self,index):
-        self.title_preview_after=None
+    def _title_preview_anchor_geometry(self,index):
+        if index is None or not 0<=index<len(self.title_entries):return None
+        anchor=self.title_entries[index]
+        if not anchor.winfo_exists() or not anchor.winfo_ismapped():return None
+        return (anchor.winfo_rootx(),anchor.winfo_rooty(),
+                anchor.winfo_width(),anchor.winfo_height())
+
+    def _title_preview_position(self,index,width,height):
+        """Place the popup beside its title cell and keep it inside the app window."""
+        anchor_rect=self._title_preview_anchor_geometry(index)
+        if anchor_rect is None:return 0,0,None
+        anchor_left,anchor_top,anchor_width,anchor_height=anchor_rect
+        screen_width=self.root.winfo_screenwidth()
+        screen_height=self.root.winfo_screenheight()
+        owner=self.title_entries[index].winfo_toplevel()
+        root_left=owner.winfo_rootx()
+        root_top=owner.winfo_rooty()
+        root_right=root_left+owner.winfo_width()
+        root_bottom=root_top+owner.winfo_height()
+        left=root_left+8;right=min(screen_width,root_right)-8
+        top=root_top+8;bottom=min(screen_height,root_bottom)-8
+        if right-left<width:
+            left=8;right=screen_width-8
+        if bottom-top<height:
+            top=8;bottom=screen_height-8
+        right_candidate=anchor_left+anchor_width+8
+        left_candidate=anchor_left-width-8
+        if right_candidate+width<=right:x=right_candidate
+        elif left_candidate>=left:x=left_candidate
+        else:x=max(left,min(anchor_left,right-width))
+        below=anchor_top+anchor_height+8
+        above=anchor_top-height-8
+        if below+height<=bottom:y=below
+        elif above>=top:y=above
+        else:y=max(top,min(anchor_top,bottom-height))
+        x=max(0,min(x,max(0,screen_width-width)))
+        y=max(0,min(y,max(0,screen_height-height)))
+        return x,y,anchor_rect
+
+    def _keep_title_preview_position(self,width,height):
+        popup=self.title_preview_popup
+        if popup is None or not popup.winfo_exists():return
+        screen_width=popup.winfo_screenwidth()
+        screen_height=popup.winfo_screenheight()
+        x=popup.winfo_rootx();y=popup.winfo_rooty()
+        x=max(0,min(x,max(0,screen_width-width)))
+        y=max(0,min(y,max(0,screen_height-height)))
+        popup.geometry(f'{width}x{height}+{x}+{y}')
+
+    def _queue_title_preview_render(self,index,popup,delay=18):
+        if self.title_preview_render_after is not None:
+            try:self.root.after_cancel(self.title_preview_render_after)
+            except tk.TclError:pass
+        self.title_preview_render_after=self.root.after(
+            delay,lambda i=index,p=popup:self._render_title_preview(i,p))
+
+    def _render_title_preview(self,index,popup):
+        self.title_preview_render_after=None
+        if (popup is not self.title_preview_popup or index!=self.title_preview_index
+                or self.title_preview_image_label is None):return
+        raw_title=self.rows[index][1].get()
+        title=raw_title.strip()
+        if not title:
+            self._sync_title_manual_editor([])
+            self.title_preview_heading.config(text=f'第 {index+1} 行 · 标题预览')
+            self.title_preview_image_label.config(image='',text='输入标题后显示最终排版')
+            self.title_preview_photo=None
+            return
+        try:
+            from local_design import replace_title,render
+            from PIL import Image,ImageTk
+            design_for_font=self.title_preview_design(index)
+            template=self._decorate_title_design(design_for_font,index,raw_title)
+            design=replace_title(template,title,self.selected_template_language_code(index))
+            lines=[''.join(run['text'] for run in line['runs']) for line in design['lines']]
+            self._sync_title_manual_editor(lines)
+            image=render(design,output_size=self.resolution.get())
+            self.title_preview_heading.config(text=f'第 {index+1} 行 · {len(design["lines"])} 行标题')
+            if self.title_preview_hint is not None and self.title_manual_lines[index] is None:
+                self.title_preview_hint.configure(text='每行一段；只调整换行，文字需与标题一致（最多 4 行）')
+            image.thumbnail((180,320),Image.Resampling.LANCZOS)
+            self.title_preview_photo=ImageTk.PhotoImage(image,master=popup)
+            self.title_preview_image_label.config(image=self.title_preview_photo,text='')
+        except Exception as exc:
+            self.title_preview_photo=None
+            self.title_preview_heading.config(text=f'第 {index+1} 行 · 标题预览')
+            self.title_preview_image_label.config(image='',text=f'预览暂不可用\n{exc}')
+        popup.update_idletasks()
+        width=max(270,popup.winfo_reqwidth());height=popup.winfo_reqheight()
+        self._keep_title_preview_position(width,height)
+
+    def _prepare_title_preview(self,index,popup):
+        if popup is not self.title_preview_popup or index!=self.title_preview_index:return
+        # Draw the title first so the editor is visible before the potentially
+        # slow Windows font inventory is scanned on the first open.
+        self._render_title_preview(index,popup)
+        if popup is not self.title_preview_popup or index!=self.title_preview_index:return
+        if self.title_font_choices is None:
+            try:
+                from local_design import system_fonts
+                self.title_font_choices=system_fonts()
+            except Exception:
+                self.title_font_choices={}
+        if popup is self.title_preview_popup and self.title_preview_font_pick is not None:
+            self.title_preview_font_pick.configure(
+                values=['模板默认',*self.title_font_choices.keys()])
+            if not self.title_font_interaction and not self._title_preview_has_focus():
+                try:
+                    title=self.rows[index][1].get().strip()
+                    design=self.title_preview_design(index) if title else {}
+                    current_font=self.title_font_paths[index] or design.get('font_path','')
+                    selected=next((name for name,path in self.title_font_choices.items()
+                                   if path==current_font),'模板默认')
+                    self.title_preview_font_var.set(selected)
+                except Exception:
+                    pass
+
+    def show_title_preview(self,index,_anchor_retry=0):
+        if self.title_preview_after is not None:
+            try:self.root.after_cancel(self.title_preview_after)
+            except tk.TclError:pass
+            self.title_preview_after=None
+        if self.title_preview_render_after is not None:
+            try:self.root.after_cancel(self.title_preview_render_after)
+            except tk.TclError:pass
+            self.title_preview_render_after=None
+        anchor_rect=self._title_preview_anchor_geometry(index)
+        if anchor_rect is None:
+            # A click can arrive in the same event turn that a page is being
+            # mapped. Never expose an override-redirect window at (0, 0) while
+            # Tk is still reporting the Entry as unmapped.
+            if _anchor_retry<12:
+                self.title_preview_after=self.root.after(
+                    25,lambda i=index,n=_anchor_retry+1:self.show_title_preview(i,n))
+            return
+        previous_index=self.title_preview_index
         self.title_preview_index=index
         popup=self.title_preview_popup
-        if popup is None or not popup.winfo_exists():
-            popup=tk.Toplevel(self.root)
+        created=popup is None or not popup.winfo_exists()
+        if created:
+            owner=self.title_entries[index].winfo_toplevel()
+            popup=tk.Toplevel(owner)
+            popup.withdraw()
             popup.overrideredirect(True)
-            popup.transient(self.root)
+            popup.transient(owner)
             popup.configure(background='#30343a')
             frame=tk.Frame(popup,background='#30343a',padx=8,pady=7,
                            highlightthickness=1,highlightbackground='#7c848e')
@@ -1987,16 +2211,13 @@ class App:
             self.title_preview_heading=tk.Label(frame,text='',anchor='w',
                 background='#30343a',foreground='white',font=('Microsoft YaHei UI',10,'bold'))
             self.title_preview_heading.pack(fill='x',pady=(0,5))
-            if self.title_font_choices is None:
-                from local_design import system_fonts
-                self.title_font_choices=system_fonts()
             self.title_preview_font_var=tk.StringVar(master=popup,value='模板默认')
             font_row=ttk.Frame(frame)
             font_row.pack(fill='x',pady=(0,5))
             ttk.Label(font_row,text='标题字体').pack(side='left',padx=(0,5))
             self.title_preview_font_pick=ttk.Combobox(
                 font_row,textvariable=self.title_preview_font_var,
-                values=['模板默认',*self.title_font_choices.keys()],state='readonly',width=22)
+                values=['模板默认'],state='readonly',width=22)
             self.title_preview_font_pick.pack(side='left',fill='x',expand=True)
             self.title_preview_font_pick.bind('<<ComboboxSelected>>',self._title_font_changed)
             self.title_preview_font_pick.bind('<ButtonPress-1>',self._begin_title_font_interaction,add='+')
@@ -2017,8 +2238,9 @@ class App:
                 highlightthickness=1,highlightbackground='#555b63',
                 padx=6,pady=4,undo=True)
             self.title_preview_manual_text.pack(side='left',fill='x',expand=True)
-            self.title_preview_manual_text.bind('<KeyRelease>',self._title_manual_lines_changed,add='+')
-            self.title_preview_manual_text.bind('<<Paste>>',self._title_manual_lines_changed,add='+')
+            self.title_preview_manual_text.bind('<<Modified>>',self._title_manual_text_modified,add='+')
+            self.title_preview_manual_text.bind('<FocusIn>',lambda _:self.cancel_title_preview_close(),add='+')
+            self.title_preview_manual_text.bind('<FocusOut>',lambda _:self.root.after_idle(self.schedule_title_preview_close),add='+')
             reset_manual=tk.Button(manual_controls,text='自动分行',command=self._reset_title_manual_lines,
                 background='#292d31',foreground='#f0f2f4',activebackground='#3a4046',
                 activeforeground='#ffffff',relief='flat',cursor='hand2',padx=6)
@@ -2029,73 +2251,51 @@ class App:
             self.title_preview_palette=tk.Frame(frame,background='#30343a')
             self.title_preview_palette.pack(fill='x',pady=(0,5))
             self._render_title_color_swatches()
-            self.title_preview_image_label=tk.Label(frame,text='',background='#454a51',
+            preview_image_frame=tk.Frame(frame,width=180,height=320,background='#454a51')
+            preview_image_frame.pack()
+            preview_image_frame.pack_propagate(False)
+            self.title_preview_image_label=tk.Label(preview_image_frame,text='',background='#454a51',
                 foreground='#e5e7eb',font=('Microsoft YaHei UI',10),justify='center')
-            self.title_preview_image_label.pack()
+            self.title_preview_image_label.pack(fill='both',expand=True)
             self.title_preview_hint=tk.Label(frame,text='每行一段；只调整换行，文字需与标题一致（最多 4 行）',anchor='w',
                 background='#30343a',foreground='#c2c7cf',font=('Microsoft YaHei UI',9))
             self.title_preview_hint.pack(fill='x',pady=(5,0))
-            for widget in (popup,frame,self.title_preview_heading,self.title_preview_image_label,
+            for widget in (popup,frame,self.title_preview_heading,preview_image_frame,self.title_preview_image_label,
                            self.title_preview_hint,font_row,self.title_preview_font_pick,
                            manual_row,manual_label,manual_controls,self.title_preview_manual_text,reset_manual,
                            style_hint,self.title_preview_palette):
                 widget.bind('<Enter>',lambda _:self.cancel_title_preview_close(),add='+')
                 widget.bind('<Leave>',lambda _:self.schedule_title_preview_close(),add='+')
+                widget.bind('<FocusIn>',lambda _:self.cancel_title_preview_close(),add='+')
+                widget.bind('<FocusOut>',lambda _:self.root.after_idle(self.schedule_title_preview_close),add='+')
             self.title_preview_popup=popup
-        else:
-            popup.deiconify()
         raw_title=self.rows[index][1].get()
-        title=self.rows[index][1].get().strip()
-        design_for_font=self.title_preview_design(index) if title else {}
-        current_font=self.title_font_paths[index] or design_for_font.get('font_path','')
-        selected_font=next((name for name,path in self.title_font_choices.items() if path==current_font),'模板默认')
-        self.title_preview_font_var.set(selected_font)
-        self.title_preview_font_pick.configure(values=['模板默认',*self.title_font_choices.keys()])
+        title=raw_title.strip()
         if not title:
-            self._sync_title_manual_editor([])
             self.title_preview_heading.config(text=f'第 {index+1} 行 · 标题预览')
             self.title_preview_image_label.config(image='',text='输入标题后显示最终排版')
             self.title_preview_photo=None
-        else:
-            try:
-                from local_design import replace_title,render
-                from PIL import Image, ImageTk
-                from page_cache import read_pages,page_number_for_position
-                position=self.page_vars[index].get().strip()
-                pages=read_pages(self.cache_path)
-                number=page_number_for_position(
-                    pages,position,self.selected_template_language_code(index)) if position else None
-                template=self._decorate_title_design(design_for_font,index,raw_title)
-                design=replace_title(template,title,self.selected_template_language_code(index))
-                self._sync_title_manual_editor([
-                    ''.join(run['text'] for run in line['runs']) for line in design['lines']])
-                image=render(design,output_size=self.resolution.get())
-                self.title_preview_heading.config(text=f'第 {index+1} 行 · {len(design["lines"])} 行标题')
-                if self.title_preview_hint is not None and self.title_manual_lines[index] is None:
-                    self.title_preview_hint.configure(text='每行一段；只调整换行，文字需与标题一致（最多 4 行）')
-                image.thumbnail((180,320),Image.Resampling.LANCZOS)
-                self.title_preview_photo=ImageTk.PhotoImage(image,master=popup)
-                self.title_preview_image_label.config(image=self.title_preview_photo,text='')
-            except Exception as exc:
-                self.title_preview_photo=None
-                self.title_preview_heading.config(text=f'第 {index+1} 行 · 标题预览')
-                self.title_preview_image_label.config(image='',text=f'预览暂不可用\n{exc}')
+            self._sync_title_manual_editor([])
+        elif created or previous_index!=index or self.title_preview_photo is None:
+            self.title_preview_heading.config(text=f'第 {index+1} 行 · 标题预览')
+            self.title_preview_image_label.config(image='',text='正在生成标题预览…')
+            self.title_preview_photo=None
         popup.update_idletasks()
         width=max(270,popup.winfo_reqwidth());height=popup.winfo_reqheight()
-        screen_width=self.root.winfo_screenwidth();screen_height=self.root.winfo_screenheight()
-        root_left=self.root.winfo_rootx();root_right=root_left+self.root.winfo_width()
-        anchor=self.title_entries[index]
-        anchor_left=anchor.winfo_rootx();anchor_right=anchor_left+anchor.winfo_width()
-        right_candidate=anchor_right+8
-        left_candidate=anchor_left-width-8
-        if right_candidate+width<=min(screen_width,root_right):x=right_candidate
-        elif left_candidate>=max(0,root_left):x=left_candidate
-        else:x=max(root_left+8,min(right_candidate,root_right-width-8))
-        x=max(0,min(x,screen_width-width))
-        anchor_y=anchor.winfo_rooty()
-        y=max(0,min(anchor_y-12,screen_height-height-8))
-        popup.geometry(f'+{x}+{y}')
+        # Keep the preview fixed while this row is being edited. Traces and
+        # manual line changes may fire many times; re-anchoring on each one
+        # made the editor jump as the table/window geometry refreshed.
+        reposition=(created or previous_index!=index or not popup.winfo_ismapped())
+        if reposition:
+            x,y,anchor_rect=self._title_preview_position(index,width,height)
+        else:
+            x=popup.winfo_rootx();y=popup.winfo_rooty()
+        popup.geometry(f'{width}x{height}+{x}+{y}')
+        self.title_preview_anchor_rect=anchor_rect
+        if created or not popup.winfo_ismapped():popup.deiconify()
         popup.lift()
+        self.title_preview_render_after=self.root.after(
+            18,lambda i=index,p=popup:self._prepare_title_preview(i,p))
 
     def cancel_title_preview_close(self):
         if self.title_preview_hide_after is not None:
@@ -3453,6 +3653,7 @@ class App:
                     listing = drive_download_with_auth_retry(
                         gdown.download_folder, cookie=cookie, temporary=path,
                         browser_auth=browser_auth,
+                        retry_if_empty=lambda result: not result,
                         retry_args={'stop_event': cancel,
                             'on_retry': lambda attempt, error: update('下载中', f'文件夹重试 {attempt}/2 · {type(error).__name__}')},
                         url=url, output=str(path), skip_download=True, quiet=True,
@@ -3680,6 +3881,8 @@ class App:
             return
         if self.active and not messagebox.askyesno('退出', '仍有下载任务，退出会中断下载。确定退出？'):
             return
+        if self._denoise_save_after is not None:
+            self._flush_global_denoise()
         if getattr(self, 'minimize_guard', None):
             self.minimize_guard.uninstall()
         self.hide_title_preview()
@@ -3750,10 +3953,29 @@ if __name__ == '__main__':
         assert geometry==(root.winfo_reqwidth(),root.winfo_reqheight())
         assert not root.attributes('-topmost')
         instance.rows[0][1].set('3 Quiet Signs Holy Spirit Is With You')
+        # The test root stays withdrawn so the self-test never flashes a
+        # window on screen. Supply a mapped Entry's screen rectangle and let
+        # Tk run the same deferred preview rendering path used by the UI.
+        synthetic_anchor=[(140,120,180,28)]
+        original_anchor_geometry=instance._title_preview_anchor_geometry
+        instance._title_preview_anchor_geometry=lambda _index:synthetic_anchor[0]
+        def settle_title_preview():
+            deadline=time.monotonic()+10
+            while instance.title_preview_render_after is not None:
+                root.update()
+                if time.monotonic()>=deadline:
+                    raise AssertionError('title preview rendering timed out')
+                time.sleep(.005)
+            root.update()
         instance.show_title_preview(0);root.update()
+        settle_title_preview()
         assert instance.title_preview_photo is not None, instance.title_preview_image_label.cget('text')
         assert '2 行标题' in instance.title_preview_heading.cget('text'), instance.title_preview_heading.cget('text')
+        preview_position=(instance.title_preview_popup.winfo_rootx(),instance.title_preview_popup.winfo_rooty())
+        synthetic_anchor[0]=(420,320,180,28)
         instance.title_layout_vars[0].set('3行');instance.show_title_preview(0);root.update()
+        settle_title_preview()
+        assert preview_position==(instance.title_preview_popup.winfo_rootx(),instance.title_preview_popup.winfo_rooty()), 'same-row title preview moved while editing'
         assert '3 行标题' in instance.title_preview_heading.cget('text')
         assert len(__import__('local_design').replace_title(instance.title_preview_design(0),instance.rows[0][1].get())['lines'])==3
         instance.title_layout_vars[0].set('全局');root.update()
@@ -3761,13 +3983,15 @@ if __name__ == '__main__':
         instance.title_preview_manual_text.insert('1.0','3 Quiet\nSigns Holy Spirit\nIs With You')
         instance._title_manual_lines_changed()
         instance.show_title_preview(0);root.update()
+        settle_title_preview()
         manual_design=__import__('local_design').replace_title(
             instance._decorate_title_design(instance.title_preview_design(0),0,instance.rows[0][1].get()),
             instance.rows[0][1].get())
         assert [''.join(run['text'] for run in line['runs']) for line in manual_design['lines']]==[
             '3 Quiet','Signs Holy Spirit','Is With You']
-        instance._reset_title_manual_lines();instance.show_title_preview(0);root.update()
+        instance._reset_title_manual_lines();instance.show_title_preview(0);root.update();settle_title_preview()
         assert instance.title_manual_lines[0] is None
+        instance._title_preview_anchor_geometry=original_anchor_geometry
         instance.hide_title_preview()
         page_library=PageLibrary(instance)
         root.update()

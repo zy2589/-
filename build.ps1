@@ -11,6 +11,7 @@ $Downloader = Join-Path $Root 'core\downloader_runtime'
 $EditorHostSource = Join-Path $Root 'core\editor_host'
 $EditorRuntimeCodeSource = Join-Path $Root 'core\editor_runtime\src'
 $EditorPtyPackageSource = Join-Path $Root 'core\editor_runtime\vendor\node-pty'
+$EditorVadPackageSource = Join-Path $Root 'core\editor_runtime\vendor\fluidvad'
 $EditorRuntimeSource = Join-Path $Resources 'editor-runtime'
 $EditorRuntimeAssets = Join-Path $EditorRuntimeSource 'assets'
 $EditorWebViewSource = Join-Path $EditorRuntimeSource 'webview2'
@@ -254,6 +255,22 @@ foreach ($PtyPackageFile in @(
         throw "缺少 Windows 终端桥接依赖，未生成安装包：$PtyPackageFile"
     }
 }
+$VadPackageFiles = @(
+    (Join-Path $EditorVadPackageSource 'package.json'),
+    (Join-Path $EditorVadPackageSource 'index.js'),
+    (Join-Path $EditorVadPackageSource 'dist\fluidvad.js'),
+    (Join-Path $EditorVadPackageSource 'dist\fluidvad_bg.wasm'),
+    (Join-Path $EditorVadPackageSource 'LICENSE'),
+    (Join-Path $EditorVadPackageSource 'SILERO_LICENSE')
+)
+foreach ($VadPackageFile in $VadPackageFiles) {
+    if (!(Test-Path -LiteralPath $VadPackageFile -PathType Leaf)) {
+        throw "缺少本地 VAD 运行依赖，未生成安装包：$VadPackageFile"
+    }
+}
+$VadRuntimeStage = Join-Path $EngineEditor 'node_modules\@fluidinference\fluidvad'
+New-Item -ItemType Directory -Force -Path $VadRuntimeStage | Out-Null
+Copy-Item -Path (Join-Path $EditorVadPackageSource '*') -Destination $VadRuntimeStage -Recurse -Force
 $PtyRuntimeStage = Join-Path $EngineEditor 'vendor\node-pty'
 $PtyRuntimePrebuildStage = Join-Path $PtyRuntimeStage 'prebuilds\win32-x64'
 New-Item -ItemType Directory -Force -Path $PtyRuntimeStage, $PtyRuntimePrebuildStage | Out-Null
@@ -382,7 +399,13 @@ try {
         'splicePipXRange',
         'splicePipYRange',
         'function setTrackLabelDensity',
+        'function fitTimelineTrackHeights',
+        'observeTimelineFitContainers',
         '.tracklabel.track-compact',
+        '.tracklabel.track-roomy',
+        'overflow-y: hidden !important',
+        'label.style.height = `${rowHeight}px`;',
+        'row.style.height = `${rowHeight}px`;',
         'setTrackLabelDensity(trackHeightDrag.label, height)'
     )) {
         if (!$GeneratedUiText.Contains($RequiredUiToken)) {

@@ -23,6 +23,29 @@ html body .timeline-main .scroll::-webkit-scrollbar-thumb {
   border-radius: 3px;
 }
 html body .timeline-main .scroll::-webkit-scrollbar-thumb:hover { background: #686A70; }
+details > summary:hover { background: transparent !important; }
+details > summary {
+  display: flex;
+  align-items: center;
+  list-style: none;
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  width: 20px;
+  height: 12px;
+  flex: 0 0 20px;
+  margin-right: 8px;
+  border: 1px solid #4a4c51;
+  border-radius: 7px;
+  background: radial-gradient(circle at 5px 50%, #a0a2a6 0 3px, transparent 3.6px), #303237;
+}
+details[open] > summary::before {
+  border-color: #754746;
+  background: radial-gradient(circle at 14px 50%, #ed665d 0 3px, transparent 3.6px), #493235;
+}
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;

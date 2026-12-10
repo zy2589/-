@@ -28,6 +28,8 @@ import {
 import { captionMatchLineLimit } from "./text-layout.mjs";
 import { normalizeScriptureReferences } from "./scripture-references.mjs";
 import { speechLanguageForManuscript } from "./manuscript-language.mjs";
+import { prepareSpeechAudioWithVad, restoreVadTranscriptTimes } from "./speech-vad.mjs";
+import { applyNlpPunctuation } from "./caption-nlp.mjs";
 import { mediaBinary, supportRoot } from "./media.mjs";
 import { mapSourceTime, mergeRanges } from "./pausecut.mjs";
 import { extractArchive, isWindows } from "./platform.mjs";
@@ -35,6 +37,7 @@ import {
   completeGeminiTranscription,
   GEMINI_SPEECH_MODEL,
   geminiTranscriptionReady,
+  antigravityReviewReady,
   reviewReady,
 } from "./ai-settings.mjs";
 import {
@@ -55,6 +58,8 @@ const autoCaptionAnalyses = new Map();
 // Rebatch tiny decoded audio frames before FLAC encoding. Some source streams
 // can otherwise hand FFmpeg frames smaller than the FLAC encoder's minimum.
 const FLAC_SPEECH_FRAME_FILTER = "asetnsamples=n=1024:p=1";
+const ASSEMBLYAI_API_ROOT = "https://api.assemblyai.com";
+const ASSEMBLYAI_SPEECH_MODELS = ["assemblyai-stt-3-7", "universal-2"];
 function logSpeechJob(job,event,details={}){
   try{
     const directory=path.join(supportRoot(),'logs');
@@ -68,7 +73,15 @@ function logSpeechJob(job,event,details={}){
     })+'\n',{encoding:'utf8',mode:0o600});
   }catch{/* diagnostics must never interrupt transcription */}
 }
-function transcriptCacheSettings(languageOverride = ""){const settings=loadSpeechSettings();return {...settings,speechLanguage:languageOverride||settings.speechLanguage,geminiSpeechModel:settings.engine==='gemini'?GEMINI_SPEECH_MODEL:'',deepgramChunkSeconds:settings.engine==='deepgram'?DEEPGRAM_CHUNK_SECONDS:undefined};}
+function logSpeechFailure(job,stage,error,details={}){
+  const reason=String(error?.message||error||'未知错误')
+    .replace(/(Bearer|Token)\s+\S+/gi,'$1 [redacted]')
+    .replace(/\b(?:sk-|gsk_|dg_|AIza)[\w-]{12,}\b/gi,'[credential redacted]')
+    .replace(/\s+/g,' ').trim().slice(0,240);
+  logSpeechJob(job,'failed',{stage:String(stage||'transcription'),reason,
+    errorName:String(error?.name||''),errorCode:String(error?.code??error?.status??''),...details});
+}
+function transcriptCacheSettings(languageOverride = ""){const settings=loadSpeechSettings();return {...settings,pipelineVersion:'vad-silero-recall-6-quickcut-dense-audio',speechLanguage:languageOverride||settings.speechLanguage,geminiSpeechModel:settings.engine==='gemini'?GEMINI_SPEECH_MODEL:'',deepgramChunkSeconds:settings.engine==='deepgram'?DEEPGRAM_CHUNK_SECONDS:undefined,assemblyAiSpeechModels:settings.engine==='assemblyai'?ASSEMBLYAI_SPEECH_MODELS:undefined};}
 export { finalizeScriptAnalysis, finalizeAutoCaptionAnalysis };
 const HF_WHISPER =
   "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
@@ -311,7 +324,9 @@ const DEEPGRAM_LISTEN_URL = "https://api.deepgram.com/v1/listen";
 const DEEPGRAM_STT_MODEL = "nova-3";
 // Shorter requests avoid Nova-3 drifting into phonetic or unrelated words on
 // ordinary multi-minute clips. The overlap preserves words across boundaries.
-const DEEPGRAM_CHUNK_SECONDS = 40;
+// Deepgram accepts up to ten minutes per prerecorded request. Use a single
+// request for ordinary short-form videos; chunking is only for longer media.
+const DEEPGRAM_CHUNK_SECONDS = 240;
 const DEEPGRAM_CHUNK_OVERLAP = 1.2;
 
 function groqKeyFile() {
@@ -414,8 +429,55 @@ export function clearDeepgramApiKey() {
   return deepgramKeyStatus();
 }
 
+function assemblyAIKeyFile() {
+  const directory = path.join(supportRoot(), "secrets");
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return path.join(directory, "assemblyai-api-key.txt");
+}
+
+export function getAssemblyAIApiKey() {
+  const fromEnv = String(process.env.ASSEMBLYAI_API_KEY || "").trim();
+  if (fromEnv) return fromEnv;
+  try {
+    return readProtectedSecret(assemblyAIKeyFile());
+  } catch {
+    return "";
+  }
+}
+
+export function assemblyAIKeyStatus() {
+  const key = getAssemblyAIApiKey();
+  const configured = key.length >= 16;
+  return {
+    configured,
+    source: String(process.env.ASSEMBLYAI_API_KEY || "").trim()
+      ? "env"
+      : configured
+        ? "file"
+        : "none",
+    hint: configured ? maskSecret(key) : "",
+  };
+}
+
+export function saveAssemblyAIApiKey(value) {
+  const key = String(value || "").replace(/\s+/g, "").trim();
+  if (!key) throw new Error("请粘贴 AssemblyAI API Key。");
+  if (key.length < 16) throw new Error("AssemblyAI API Key 看起来不完整。");
+  writeProtectedSecret(assemblyAIKeyFile(), key);
+  return assemblyAIKeyStatus();
+}
+
+export function clearAssemblyAIApiKey() {
+  try {
+    fs.unlinkSync(assemblyAIKeyFile());
+  } catch {
+    /* already absent */
+  }
+  return assemblyAIKeyStatus();
+}
+
 function normalizeSpeechEngine(value) {
-  if (value === "gemini" || value === "deepgram" || value === "groq" || value === "local")
+  if (value === "gemini" || value === "deepgram" || value === "assemblyai" || value === "groq" || value === "local")
     return value;
   return "deepgram";
 }
@@ -477,6 +539,7 @@ export function speechStatus() {
   const settings = loadSpeechSettings();
   const groq = groqKeyStatus();
   const deepgram = deepgramKeyStatus();
+  const assemblyai = assemblyAIKeyStatus();
   const gemini = geminiTranscriptionReady();
   const localInstalled = localModelInstalled();
   const ready =
@@ -484,14 +547,17 @@ export function speechStatus() {
       ? gemini
       : settings.engine === "deepgram"
         ? deepgram.configured
-        : settings.engine === "local"
-          ? localInstalled
-          : groq.configured;
+        : settings.engine === "assemblyai"
+          ? assemblyai.configured
+          : settings.engine === "local"
+            ? localInstalled
+            : groq.configured;
   const spec = localWhisperSpec(settings.localModel);
   return {
     engine: settings.engine,
     groq,
     deepgram,
+    assemblyai,
     gemini: { configured: gemini, model: GEMINI_SPEECH_MODEL },
     localModel: spec.id,
     localModels: listLocalWhisperModels(),
@@ -506,15 +572,19 @@ export function canTranscribe() {
   const settings = loadSpeechSettings();
   if (settings.engine === "gemini") return geminiTranscriptionReady();
   if (settings.engine === "deepgram") return Boolean(getDeepgramApiKey());
+  if (settings.engine === "assemblyai") return Boolean(getAssemblyAIApiKey());
   if (settings.engine === "local") return localModelInstalled();
   return Boolean(getGroqApiKey());
 }
 
 function assertSpeechModelSupportsLanguage(engine, language, modelId = "") {
+  if (engine === "deepgram" && /^(?:ht|haitian|haitian-creole|krey[oò]l)$/iu.test(String(language || ""))) {
+    throw new Error("Deepgram Nova-3 当前不支持海地克里奥尔语。请将听写引擎切换为 AssemblyAI、Groq、多语言本地 Whisper 或 Gemini 后重试。");
+  }
   if (engine !== "local") return;
   const spec = localWhisperSpec(modelId || loadSpeechSettings().localModel);
   if (spec.englishOnly && language !== "en") {
-    throw new Error(`当前本地模型“${spec.label}”仅支持英语。请切换到多语言本地模型，或选择 Groq、Deepgram、Gemini 等听写服务后再匹配。`);
+    throw new Error(`当前本地模型“${spec.label}”仅支持英语。请切换到多语言本地模型，或选择 Groq、Deepgram、AssemblyAI、Gemini 等听写服务后再匹配。`);
   }
 }
 
@@ -525,22 +595,26 @@ export function modelStatus() {
   const speech = speechStatus();
   const groq = speech.groq;
   const deepgram = speech.deepgram;
+  const assemblyai = speech.assemblyai;
   const localInstalled = speech.localInstalled;
   const preferred = speech.engine;
   const geminiReady = preferred === "gemini" && speech.gemini.configured;
   const deepgramReady = preferred === "deepgram" && deepgram.configured;
+  const assemblyAIReady = preferred === "assemblyai" && assemblyai.configured;
   const groqReady = preferred === "groq" && groq.configured;
   const localReady = preferred === "local" && localInstalled;
   const engine = geminiReady
     ? "gemini"
     : deepgramReady
       ? "deepgram"
-      : groqReady
-        ? "groq"
-        : localReady
-          ? "local"
-          : "none";
-  const ready = geminiReady || deepgramReady || groqReady || localReady;
+      : assemblyAIReady
+        ? "assemblyai"
+        : groqReady
+          ? "groq"
+          : localReady
+            ? "local"
+            : "none";
+  const ready = geminiReady || deepgramReady || assemblyAIReady || groqReady || localReady;
   return {
     installed: ready,
     localInstalled,
@@ -549,6 +623,7 @@ export function modelStatus() {
     preferredEngine: preferred,
     groq,
     deepgram,
+    assemblyai,
     gemini: speech.gemini,
     path: target,
     name:
@@ -556,11 +631,13 @@ export function modelStatus() {
         ? GEMINI_SPEECH_MODEL
         : engine === "deepgram"
           ? "Deepgram Nova-3"
-          : engine === "groq"
-            ? "Groq Whisper"
-            : engine === "local"
-              ? `本地 ${localWhisperSpec(speech.localModel).label}`
-              : "Whisper",
+          : engine === "assemblyai"
+            ? "AssemblyAI STT-3.7 + Universal-2"
+            : engine === "groq"
+              ? "Groq Whisper"
+              : engine === "local"
+                ? `本地 ${localWhisperSpec(speech.localModel).label}`
+                : "Whisper",
     expectedSize: localWhisperSpec(speech.localModel).sizeLabel,
     localModel: speech.localModel,
     localModels: speech.localModels,
@@ -1038,6 +1115,19 @@ export async function transcribeWithGemini(
   };
 }
 
+function deepgramResponseWordShape(data) {
+  const alternative = data?.results?.channels?.[0]?.alternatives?.[0] || {};
+  const utterances = Array.isArray(data?.results?.utterances) ? data.results.utterances : [];
+  const topLevelWordCount = Array.isArray(alternative.words) ? alternative.words.length : 0;
+  const utteranceWordCount = utterances.reduce((sum, row) => sum + (Array.isArray(row?.words) ? row.words.length : 0), 0);
+  return {
+    topLevelWordCount,
+    utteranceCount: utterances.length,
+    utteranceWordCount,
+    selectedWordTimingSource: utteranceWordCount ? "utterance.words" : topLevelWordCount ? "alternative.words" : "utterance-text",
+  };
+}
+
 export function parseDeepgramTranscription(data, offset = 0) {
   const shift = Math.max(0, Number(offset || 0));
   const toSegment = (text, start, end, confidence) => {
@@ -1053,8 +1143,13 @@ export function parseDeepgramTranscription(data, offset = 0) {
     };
   };
   const alternative = data?.results?.channels?.[0]?.alternatives?.[0] || {};
-  const words = Array.isArray(alternative.words) ? alternative.words : [];
+  const topLevelWords = Array.isArray(alternative.words) ? alternative.words : [];
   const utterances = Array.isArray(data?.results?.utterances) ? data.results.utterances : [];
+  // With utterances=true, Deepgram also supplies word timings under each
+  // utterance. Prefer those when present; otherwise phrase-level utterance
+  // timings can collapse every word in a sentence onto the same instant.
+  const utteranceWords = utterances.flatMap((row) => Array.isArray(row?.words) ? row.words : []);
+  const words = utteranceWords.length ? utteranceWords : topLevelWords;
   if (words.length) {
     const output = words
       .map((word) =>
@@ -1155,6 +1250,7 @@ export async function transcribeWithDeepgram(
   if (!needChunks) {
     if (job) job.progress = 0.22;
     const data = await deepgramTranscribeFile(audioPath, { signal, language });
+    if (job) logSpeechJob(job, "deepgram-response-shape", { chunkIndex: 0, ...deepgramResponseWordShape(data) });
     if (job) job.progress = 0.86;
     return {
       segments: parseDeepgramTranscription(data, 0),
@@ -1178,6 +1274,7 @@ export async function transcribeWithDeepgram(
     if (job) job.progress = 0.14 + Math.min(0.7, (start / totalDuration) * 0.7);
     try {
       const data = await deepgramTranscribeFile(chunkPath, { signal, language });
+      if (job) logSpeechJob(job, "deepgram-response-shape", { chunkIndex: index, ...deepgramResponseWordShape(data) });
       segments.push(...parseDeepgramTranscription(data, start).map(segment => ({ ...segment, chunkIndex: index })));
       const text = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
       if (text) texts.push(String(text));
@@ -1191,6 +1288,145 @@ export async function transcribeWithDeepgram(
   }
   if (job) job.progress = 0.88;
   return { segments, fallbackText: texts.join(" ") };
+}
+
+function assemblyAIHttpError(status, body) {
+  let message = "";
+  try {
+    const parsed = JSON.parse(body);
+    message = String(parsed?.error || parsed?.message || parsed?.detail || "").trim();
+  } catch {
+    message = String(body || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  }
+  if (status === 401 || status === 403)
+    return new Error("AssemblyAI API Key 无效或没有权限，请重新保存。");
+  if (status === 429) return new Error("AssemblyAI 请求次数或额度已达限制，请检查账号后重试。");
+  if (status === 413) return new Error("音频文件超过 AssemblyAI 上传限制，请把视频剪短后再匹配。");
+  return new Error(message || `AssemblyAI 识别失败（${status}）。`);
+}
+
+async function assemblyAIRequest(url, { key, method = "GET", body, contentType = "application/json", signal } = {}) {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      authorization: key,
+      ...(contentType ? { "content-type": contentType } : {}),
+    },
+    ...(body == null ? {} : { body }),
+    signal,
+  });
+  const text = await response.text();
+  if (!response.ok) throw assemblyAIHttpError(response.status, text);
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error("AssemblyAI 返回了无法解析的识别结果。");
+  }
+}
+
+function parseAssemblyAITranscription(data = {}) {
+  const words = Array.isArray(data.words) ? data.words : [];
+  const segments = words
+    .map((word) => {
+      const text = String(word?.text || "").trim();
+      const start = Math.max(0, Number(word?.start || 0) / 1000);
+      const end = Math.max(start + 0.01, Number(word?.end || 0) / 1000);
+      const confidence = word?.confidence == null ? Number.NaN : Number(word.confidence);
+      return text ? { text, start, end, ...(Number.isFinite(confidence) ? { confidence } : {}) } : null;
+    })
+    .filter(Boolean);
+  if (segments.length) return segments;
+  return (Array.isArray(data.utterances) ? data.utterances : [])
+    .map((utterance) => {
+      const text = String(utterance?.text || "").trim();
+      const start = Math.max(0, Number(utterance?.start || 0) / 1000);
+      const end = Math.max(start + 0.04, Number(utterance?.end || 0) / 1000);
+      return text ? { text, start, end } : null;
+    })
+    .filter(Boolean);
+}
+
+async function assemblyAIWait(ms, signal) {
+  if (signal?.aborted) throw new Error("cancelled");
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      signal?.removeEventListener("abort", aborted);
+      resolve();
+    }
+    function aborted() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", aborted);
+      reject(new Error("cancelled"));
+    }
+    signal?.addEventListener("abort", aborted, { once: true });
+  });
+}
+
+export async function transcribeWithAssemblyAI(
+  audioPath,
+  { duration = 0, job = null, signal = null, language = speechLanguage() } = {},
+) {
+  const key = getAssemblyAIApiKey();
+  if (!key) throw new Error("还没有保存 AssemblyAI API Key。");
+  if (signal?.aborted || job?.state === "cancelled") throw new Error("cancelled");
+
+  if (job) job.progress = 0.12;
+  const bytes = await fs.promises.readFile(audioPath);
+  const upload = await assemblyAIRequest(`${ASSEMBLYAI_API_ROOT}/v2/upload`, {
+    key,
+    method: "POST",
+    contentType: "application/octet-stream",
+    body: bytes,
+    signal,
+  });
+  const audioUrl = String(upload?.upload_url || "").trim();
+  if (!audioUrl) throw new Error("AssemblyAI 上传完成，但没有返回音频地址。");
+  if (job) job.progress = 0.2;
+
+  const request = {
+    audio_url: audioUrl,
+    speech_models: ASSEMBLYAI_SPEECH_MODELS,
+    ...(language === "auto" ? { language_detection: true } : { language_code: language }),
+  };
+  const submitted = await assemblyAIRequest(`${ASSEMBLYAI_API_ROOT}/v2/transcript`, {
+    key,
+    method: "POST",
+    body: JSON.stringify(request),
+    signal,
+  });
+  const transcriptId = String(submitted?.id || "").trim();
+  if (!transcriptId) throw new Error("AssemblyAI 没有返回转录任务编号。");
+  if (job) job.assemblyAITranscriptId = transcriptId;
+
+  const pollUrl = `${ASSEMBLYAI_API_ROOT}/v2/transcript/${encodeURIComponent(transcriptId)}`;
+  const startedAt = Date.now();
+  while (true) {
+    if (signal?.aborted || job?.state === "cancelled") throw new Error("cancelled");
+    const result = await assemblyAIRequest(pollUrl, { key, signal });
+    if (result.status === "completed") {
+      if (job) {
+        job.progress = 0.88;
+        job.assemblyAISpeechModel = String(result.speech_model_used || "");
+        job.recognizedLanguage = String(result.language_code || "");
+      }
+      return {
+        segments: parseAssemblyAITranscription(result),
+        fallbackText: String(result.text || ""),
+        speechModel: String(result.speech_model_used || ""),
+        language: String(result.language_code || ""),
+      };
+    }
+    if (result.status === "error")
+      throw new Error(String(result.error || "AssemblyAI 转录失败。"));
+    if (!new Set(["queued", "processing"]).has(String(result.status || "")))
+      throw new Error(`AssemblyAI 返回了未知任务状态：${String(result.status || "空状态")}`);
+    if (job) {
+      const expectedMs = Math.max(20_000, Number(duration || 0) * 1200);
+      job.progress = 0.2 + Math.min(0.64, ((Date.now() - startedAt) / expectedMs) * 0.64);
+    }
+    await assemblyAIWait(1200, signal);
+  }
 }
 
 function groqHttpError(status, body) {
@@ -1573,12 +1809,13 @@ async function verifyAudioOmissions(job,segments,script,duration) {
     const engine=job.engine||loadSpeechSettings().engine;
     const file=path.join(directory,engine==='local'?'context.wav':'context.flac');
     const controller=new AbortController();job.controller=controller;
-    const timer=setTimeout(()=>controller.abort(),30000);
+    const timer=setTimeout(()=>controller.abort(),engine==='assemblyai'?120000:30000);
     try {
       await extractAudioSlice(job.inputPath,file,start,length);
       const options={duration:length,script,signal:controller.signal,language:job.speechLanguage||speechLanguage()};
       let result;
       if(engine==='deepgram')result=await transcribeWithDeepgram(file,options);
+      else if(engine==='assemblyai')result=await transcribeWithAssemblyAI(file,options);
       else if(engine==='groq')result=await transcribeWithGroq(file,options);
       else if(engine==='gemini')result=await transcribeWithGemini(file,options);
       else {
@@ -1604,8 +1841,141 @@ async function verifyAudioOmissions(job,segments,script,duration) {
   return verifyAdjacentAsrEchoes({segments,duration,transcribe});
 }
 
+function restoreCollapsedDeepgramChunkTimes(segments = [], duration = 0, vadMapping = []) {
+  const words=(segments||[]).filter(segment=>Number.isFinite(Number(segment?.start))&&Number.isFinite(Number(segment?.end)));
+  if(words.length<2)return {segments,recovered:false};
+  const byChunk=new Map();
+  for(const segment of words){
+    const index=Number(segment.chunkIndex);
+    if(!Number.isInteger(index)||index<0)continue;
+    const group=byChunk.get(index)||[];group.push(segment);byChunk.set(index,group);
+  }
+  const chunkIndexes=[...byChunk.keys()].sort((a,b)=>a-b);
+  const laterChunks=chunkIndexes.filter(index=>index>0);
+  if(!laterChunks.length)return {segments,recovered:false};
+  const mediaDuration=Math.max(.04,Number(duration)||0);
+  const overallStart=Math.min(...words.map(segment=>Number(segment.start)));
+  const overallEnd=Math.max(...words.map(segment=>Number(segment.end)));
+  const observedSpan=overallEnd-overallStart;
+  const chunkStep=DEEPGRAM_CHUNK_SECONDS-DEEPGRAM_CHUNK_OVERLAP;
+  const localChunks=laterChunks.filter(index=>{
+    const group=byChunk.get(index)||[];
+    const first=Math.min(...group.map(segment=>Number(segment.start)));
+    const last=Math.max(...group.map(segment=>Number(segment.end)));
+    const expected=index*chunkStep;
+    return first<Math.max(3,expected*.2)&&last<expected+DEEPGRAM_CHUNK_OVERLAP+4;
+  });
+  if(observedSpan>=mediaDuration*.5 || localChunks.length<Math.min(2,laterChunks.length))
+    return {segments,recovered:false,observedSpan};
+
+  const mapping=Array.isArray(vadMapping)?vadMapping.filter(range=>
+    Number.isFinite(Number(range?.compactStart))&&Number.isFinite(Number(range?.compactEnd))&&
+    Number.isFinite(Number(range?.sourceStart))&&Number.isFinite(Number(range?.sourceEnd))&&
+    Number(range.compactEnd)>Number(range.compactStart)&&Number(range.sourceEnd)>Number(range.sourceStart)
+  ):[];
+  const localSet=new Set(localChunks);
+  const mapCompactTime=time=>{
+    if(!mapping.length)return time;
+    let range=mapping.find(item=>time>=Number(item.compactStart)-.01&&time<=Number(item.compactEnd)+.01);
+    if(!range)range=mapping.reduce((best,item)=>{
+      const distance=time<Number(item.compactStart)?Number(item.compactStart)-time:time>Number(item.compactEnd)?time-Number(item.compactEnd):0;
+      return !best||distance<best.distance?{item,distance}:best;
+    },null)?.item;
+    if(!range)return time;
+    const local=Math.max(0,Math.min(Number(range.sourceEnd)-Number(range.sourceStart),time-Number(range.compactStart)));
+    return Number(range.sourceStart)+local;
+  };
+  let recoveredCount=0;
+  const recovered=segments.map(segment=>{
+    const index=Number(segment?.chunkIndex);
+    if(!localSet.has(index))return segment;
+    const start=Number(segment.start),end=Math.max(start+.001,Number(segment.end));
+    const compactStart=index*chunkStep+start;
+    const compactEnd=index*chunkStep+end;
+    const mappedStart=mapCompactTime(compactStart),mappedEnd=mapCompactTime(compactEnd);
+    const nextStart=Math.max(0,Math.min(mediaDuration,mappedStart));
+    const nextEnd=Math.max(nextStart+.04,Math.min(mediaDuration,mappedEnd));
+    recoveredCount++;
+    return {...segment,start:nextStart,end:nextEnd,chunkTimingRecovered:true};
+  });
+  return {segments:recovered,recovered:recoveredCount>0,recoveredCount,observedSpan,chunkStep,chunkCount:chunkIndexes.length};
+}
+
+function transcriptTimingSummary(segments = []) {
+  const timed=(segments||[]).filter(segment=>Number.isFinite(Number(segment?.start))&&Number.isFinite(Number(segment?.end)));
+  if(!timed.length)return {timedWordCount:0,timingStartSeconds:0,timingEndSeconds:0,timingSpanSeconds:0};
+  const start=Math.min(...timed.map(segment=>Number(segment.start)));
+  const end=Math.max(...timed.map(segment=>Number(segment.end)));
+  return {timedWordCount:timed.length,timingStartSeconds:Math.round(start*100)/100,timingEndSeconds:Math.round(end*100)/100,timingSpanSeconds:Math.round((end-start)*100)/100};
+}
+
+function findCollapsedWordTimestampBurst(segments = [], { windowSeconds = 0.25, minWords = 8 } = {}) {
+  const byChunk = new Map();
+  for (const segment of segments || []) {
+    const start = Number(segment?.start), end = Number(segment?.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    const chunk = Number.isInteger(Number(segment.chunkIndex)) ? String(segment.chunkIndex) : "whole";
+    const tokens = lexicalWords(segment.text);
+    if (!tokens.length) continue;
+    const bucket = byChunk.get(chunk) || [];
+    const midpoint = (start + end) / 2;
+    for (const text of tokens) bucket.push({ text, midpoint, start, end });
+    byChunk.set(chunk, bucket);
+  }
+  for (const [chunkIndex, tokens] of byChunk) {
+    tokens.sort((left, right) => left.midpoint - right.midpoint);
+    let first = 0;
+    for (let last = 0; last < tokens.length; last++) {
+      while (tokens[last].midpoint - tokens[first].midpoint > windowSeconds) first++;
+      const count = last - first + 1;
+      if (count >= minWords) {
+        return {
+          chunkIndex: chunkIndex === "whole" ? null : Number(chunkIndex),
+          start: tokens[first].start,
+          end: tokens[last].end,
+          count,
+          sample: tokens.slice(first, Math.min(last + 1, first + 12)).map(token => token.text).join(" "),
+          windowSeconds,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 async function finalizeScriptAnalysis(job, segments, fallbackText, duration, script, removals) {
   if(job.state==='cancelled')return;
+  let vadMapping=[];
+  if (Array.isArray(job.vadMapping) && job.vadMapping.length) {
+    vadMapping=job.vadMapping;
+    segments = restoreVadTranscriptTimes(segments, vadMapping);
+    duration = Number(job.originalDuration) || Number(duration) || 0;
+    job.vadMapping = null;
+  }
+  const chunkTiming=job.engine==='deepgram'
+    ? restoreCollapsedDeepgramChunkTimes(segments,duration,vadMapping)
+    : {segments,recovered:false};
+  segments=chunkTiming.segments;
+  if (job.engine === 'deepgram') {
+    const collapsed = findCollapsedWordTimestampBurst(segments);
+    if (collapsed) {
+      logSpeechJob(job, 'timing-collapse-rejected', {
+        chunkIndex: collapsed.chunkIndex,
+        start: Number(collapsed.start.toFixed(3)),
+        end: Number(collapsed.end.toFixed(3)),
+        wordCountInWindow: collapsed.count,
+        windowSeconds: collapsed.windowSeconds,
+        sample: collapsed.sample,
+        chunkTimingRecovered: Boolean(chunkTiming.recovered),
+        vadApplied: Boolean(job.vadApplied),
+        vadSpeechRatio: Number(job.vadSpeechRatio || 0),
+      });
+      throw new Error(`Deepgram 返回的词级时间戳异常：${collapsed.count} 个词挤在 ${collapsed.windowSeconds} 秒内。为避免生成错位字幕和错误匹配，本次已停止；请重试或切换听写引擎。`);
+    }
+  }
+  logSpeechJob(job, "recognition-ready", { vadApplied: Boolean(job.vadApplied), vadSpeechRatio: Number(job.vadSpeechRatio || 0),
+    ...transcriptTimingSummary(segments),chunkTimingRecovered:Boolean(chunkTiming.recovered),
+    ...(chunkTiming.recovered?{chunkTimingRecoveredWords:Number(chunkTiming.recoveredCount||0),chunkTimingChunkCount:Number(chunkTiming.chunkCount||0)}:{}) });
   if (job.kind === 'caption') {
     return finalizeAutoCaptionAnalysis(job, segments, duration, job.captionLines, script, job.forcedAlignment, fallbackText);
   }
@@ -1624,15 +1994,18 @@ export async function reviewScriptIssues(input = {}) {
   const operations = Array.isArray(input.operations) ? input.operations : [];
   const judged = await judgeAlignmentIssues({
     script: input.script || "",
+    language: input.language || "auto",
     issues,
     operations,
     mode,
   });
   const decisions = judged.decisions || judged;
   const aligned = { issues, operations };
-  const summary = applyJudgeDecisions(aligned, decisions, mode);
+  const language = String(input.language || "auto");
+  const summary = applyJudgeDecisions(aligned, decisions, mode, language);
   const compare = buildReviewCompareRecord({
     mode,
+    language,
     issues,
     decisions,
     summary,
@@ -1693,6 +2066,7 @@ function watchTranscriptChild(job, child, { wavPath, duration, script, removals,
   child.on("error", (error) => {
     job.state = "failed";
     job.error = error.message;
+    logSpeechFailure(job,"local-whisper-start",error);
     cleanup();
   });
   child.on("close", (workerCode) => {
@@ -1711,6 +2085,7 @@ function watchTranscriptChild(job, child, { wavPath, duration, script, removals,
     if (workerCode !== 0 && !merged.length) {
       job.state = "failed";
       job.error = workerError.trim() || "本地语音识别失败。";
+      logSpeechFailure(job,"local-whisper-exit",job.error,{exitCode:Number.isFinite(Number(workerCode))?Number(workerCode):null,segmentCount:merged.length});
       return;
     }
     void finalizeScriptAnalysis(
@@ -1724,17 +2099,65 @@ function watchTranscriptChild(job, child, { wavPath, duration, script, removals,
       if (job.state === "cancelled") return;
       job.state = "failed";
       job.error = error.message;
+      logSpeechFailure(job,"local-whisper-finalize",error,{segmentCount:merged.length});
     });
   });
 }
 
 async function beginTranscription(job, context) {
+  job.originalDuration = Number(context.duration) || 0;
+  const vadController = new AbortController();
+  job.controller = vadController;
+  job.state = "detecting-speech";
+  job.progress = 0.035;
+  try {
+    const directory = path.dirname(context.wavPath);
+    const vadResult = await prepareSpeechAudioWithVad({
+      audioPath: context.wavPath,
+      rawPath: path.join(directory, `${job.id}-vad.f32`),
+      outputPath: path.join(directory, `${job.id}-speech.wav`),
+      ffmpeg: mediaBinary("ffmpeg"),
+      signal: vadController.signal,
+      onProgress: (fraction) => {
+        if (job.state !== "cancelled") job.progress = 0.035 + Math.min(1, Math.max(0, Number(fraction) || 0)) * 0.045;
+      },
+    });
+    if (job.state === "cancelled") {
+      context.cleanup();
+      return;
+    }
+    job.originalDuration = job.originalDuration || Number(vadResult.sourceDuration) || Number(vadResult.duration) || 0;
+    job.vadApplied = Boolean(vadResult.applied);
+    job.vadSpeechRatio = Number(vadResult.speechRatio || 0);
+    if (vadResult.applied) {
+      job.vadMapping = vadResult.mapping;
+      context.wavPath = vadResult.audioPath;
+      context.duration = vadResult.duration;
+    }
+  } catch (error) {
+    if (job.state === "cancelled" || error?.name === "AbortError" || error?.message === "cancelled") {
+      context.cleanup();
+      return;
+    }
+    // VAD is fail-open: a detector/runtime issue must not prevent recognition.
+    job.vadWarning = String(error?.message || error);
+    logSpeechJob(job, "vad-fallback", { reason: job.vadWarning });
+  } finally {
+    if (job.controller === vadController) job.controller = null;
+  }
+  if (job.state === "cancelled") {
+    context.cleanup();
+    return;
+  }
+  job.state = "transcribing";
+  job.progress = 0.08;
   const preferred = job.engine || loadSpeechSettings().engine;
   job.engine = preferred;
   if (preferred === "gemini") {
     if (!geminiTranscriptionReady()) {
       job.state = "failed";
       job.error = "听写选了 Gemini，请保存 Gemini API Key，或配置 Vertex 凭证。";
+      logSpeechFailure(job,"gemini-setup",job.error);
       context.cleanup();
       return;
     }
@@ -1773,6 +2196,7 @@ async function beginTranscription(job, context) {
         return;
       job.state = "failed";
       job.error = error.message;
+      logSpeechFailure(job,"gemini-transcription",error);
     }
     return;
   }
@@ -1780,6 +2204,7 @@ async function beginTranscription(job, context) {
     if (!getDeepgramApiKey()) {
       job.state = "failed";
       job.error = "听写选了 Deepgram，请先保存 Deepgram API Key。";
+      logSpeechFailure(job,"deepgram-setup",job.error);
       context.cleanup();
       return;
     }
@@ -1817,6 +2242,53 @@ async function beginTranscription(job, context) {
         return;
       job.state = "failed";
       job.error = error.message;
+      logSpeechFailure(job,"deepgram-transcription",error);
+    }
+    return;
+  }
+  if (preferred === "assemblyai") {
+    if (!getAssemblyAIApiKey()) {
+      job.state = "failed";
+      job.error = "听写选了 AssemblyAI，请先保存 AssemblyAI API Key。";
+      logSpeechFailure(job,"assemblyai-setup",job.error);
+      context.cleanup();
+      return;
+    }
+    const controller = new AbortController();
+    job.controller = controller;
+    try {
+      job.progress = 0.1;
+      const transcribed = await transcribeWithAssemblyAI(context.wavPath, {
+        duration: context.duration,
+        job,
+        signal: controller.signal,
+        language: context.speechLanguage || job.speechLanguage || speechLanguage(),
+      });
+      if (job.state === "cancelled") {
+        context.cleanup();
+        return;
+      }
+      job.asrModel = transcribed.speechModel || "AssemblyAI STT-3.7 / Universal-2";
+      context.cleanup();
+      job.child = null;
+      await finalizeScriptAnalysis(
+        job,
+        transcribed.segments,
+        transcribed.fallbackText,
+        context.duration,
+        context.script,
+        context.removals,
+      );
+      job.controller = null;
+    } catch (error) {
+      context.cleanup();
+      job.child = null;
+      job.controller = null;
+      if (job.state === "cancelled" || error?.name === "AbortError" || error?.message === "cancelled")
+        return;
+      job.state = "failed";
+      job.error = error.message;
+      logSpeechFailure(job,"assemblyai-transcription",error);
     }
     return;
   }
@@ -1827,6 +2299,7 @@ async function beginTranscription(job, context) {
   if (!getGroqApiKey()) {
     job.state = "failed";
     job.error = "听写选了 Groq，请先保存 Groq API Key。";
+    logSpeechFailure(job,"groq-setup",job.error);
     context.cleanup();
     return;
   }
@@ -1864,6 +2337,7 @@ async function beginTranscription(job, context) {
       return;
     job.state = "failed";
     job.error = error.message;
+    logSpeechFailure(job,"groq-transcription",error);
   }
 }
 
@@ -1871,6 +2345,7 @@ async function startLocalTranscription(job, context) {
   if (!localModelInstalled()) {
     job.state = "failed";
     job.error = "还没有这个本地模型。请先下载后再匹配。";
+    logSpeechFailure(job,"local-whisper-model",job.error);
     context.cleanup();
     return;
   }
@@ -1919,6 +2394,7 @@ async function startLocalTranscription(job, context) {
     context.cleanup();
     job.state = "failed";
     job.error = error.message;
+    logSpeechFailure(job,"local-whisper-setup",error);
   }
 }
 
@@ -1941,9 +2417,11 @@ export function startScriptAnalysis({
         ? "请先下载当前选的本地 Whisper 模型。"
         : engine === "deepgram"
           ? "请先保存 Deepgram API Key。"
-          : engine === "gemini"
-            ? "请先在纠正设置里保存 Gemini / Vertex 凭证。"
-            : "请先保存 Groq API Key。",
+          : engine === "assemblyai"
+            ? "请先保存 AssemblyAI API Key。"
+            : engine === "gemini"
+              ? "请先在纠正设置里保存 Gemini / Vertex 凭证。"
+              : "请先保存 Groq API Key。",
     );
   }
   if (!String(script || "").trim()) throw new Error("请先粘贴正确文案。");
@@ -1982,16 +2460,11 @@ export function startScriptAnalysis({
   if(cached){
     job.asrModel=cached.model||'';
     fs.rmSync(tempDir,{recursive:true,force:true});
-    void finalizeScriptAnalysis(job,cached.segments,cached.fallbackText,duration,script,removals).catch(error=>{if(job.state==='cancelled')return;job.state="failed";job.error=error.message;});
+    void finalizeScriptAnalysis(job,cached.segments,cached.fallbackText,duration,script,removals).catch(error=>{if(job.state==='cancelled')return;job.state="failed";job.error=error.message;logSpeechFailure(job,'cached-script-finalize',error);});
     return {jobId:id};
   }
   const cleanup = () => {
-    try {
-      fs.unlinkSync(wavPath);
-      fs.rmdirSync(tempDir);
-    } catch {
-      /* ignore */
-    }
+    try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch { /* temp output */ }
   };
   const ffmpeg = spawn(
     mediaBinary("ffmpeg"),
@@ -2023,6 +2496,7 @@ export function startScriptAnalysis({
   ffmpeg.on("error", (error) => {
     job.state = "failed";
     job.error = error.message;
+    logSpeechFailure(job,"audio-extract-start",error);
     cleanup();
   });
   ffmpeg.on("close", (code) => {
@@ -2033,6 +2507,7 @@ export function startScriptAnalysis({
     if (code !== 0 || !fs.existsSync(wavPath)) {
       job.state = "failed";
       job.error = ffmpegError || "无法提取视频音频。";
+      logSpeechFailure(job,"audio-extract-exit",job.error,{exitCode:Number.isFinite(Number(code))?Number(code):null});
       cleanup();
       return;
     }
@@ -2067,6 +2542,7 @@ export function cancelScriptAnalysis(jobId) {
   if (!job || ["completed", "failed", "cancelled"].includes(job.state))
     return false;
   job.state = "cancelled";
+  logSpeechJob(job,"cancelled");
   try {
     job.controller?.abort();
   } catch {
@@ -2087,6 +2563,7 @@ function autoCaptionWords(segments = []) {
     start: Number(segment.start || 0),
     end: Number(segment.end || Number(segment.start || 0) + 0.04),
     matchType: "match",
+      ...(segment.confidence != null && Number.isFinite(Number(segment.confidence)) ? { confidence: Number(segment.confidence) } : {}),
   })).filter((word) => word.display && word.end > word.start);
 }
 
@@ -2160,7 +2637,7 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
     const gap=Number(orderedTranscript[index].start)-Number(orderedTranscript[index-1].end);
     if(gap>12)transcriptGaps.push(gap);
   }
-  logSpeechJob(job,'transcript-ready',{segmentCount:unique.length,audioVerifiedWordCount:unique.filter(segment=>segment.audioVerified).length,
+  logSpeechJob(job,'transcript-ready',{segmentCount:unique.length,...transcriptTimingSummary(unique),audioVerifiedWordCount:unique.filter(segment=>segment.audioVerified).length,
     confidenceWordCount:unique.filter(segment=>segment.confidence!=null&&Number.isFinite(Number(segment.confidence))).length,
     gapsOver12Seconds:transcriptGaps.length,longestGapSeconds:Math.round(Math.max(0,...transcriptGaps)*100)/100});
   if(job.cacheKey) {try{writeTranscriptCache(supportRoot(),job.cacheKey,unique,fallbackText,job.asrModel||'');}catch{/* cache is optional */}}
@@ -2198,16 +2675,54 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
   const formattedSpeech = !plan&&formatOnlyPlan
     ? applyManuscriptFormattingOnly(formatOnlyPlan.words,manuscript)
     : recognizedWords;
-  const words = capitalizeCaptionProperNouns(
+  let words = capitalizeCaptionProperNouns(
     normalizeScriptureReferences(plan ? plan.words : formattedSpeech,{rangeReference:manuscript}),
     manuscript,
   );
+  let aiPunctuationApplied = false;
+  let aiPunctuationWarning = "";
+  if (job.naturalPunctuation && !antigravityReviewReady()) {
+    aiPunctuationWarning = "请先在纠正设置中安装并登录 Antigravity CLI；本次已回退规则断句。";
+  } else if (job.naturalPunctuation) {
+    const controller = new AbortController();
+    job.controller = controller;
+    job.state = "punctuating";
+    job.progress = 0.94;
+    try {
+      const result = await applyNlpPunctuation(words, job.speechLanguage || speechLanguage(), {
+        signal: controller.signal,
+        onProgress: ({ completed, total }) => {
+          if (job.state !== "cancelled") job.progress = 0.94 + 0.045 * (Number(completed) / Math.max(1, Number(total)));
+        },
+      });
+      if (job.state === "cancelled") return;
+      words = result.words || words;
+      aiPunctuationApplied = Boolean(result.applied);
+      if (!result.applied && result.reason === "antigravity-not-configured") {
+        aiPunctuationWarning = "Antigravity 当前不可用；本次已回退规则断句。";
+      }
+    } catch (error) {
+      if (job.state === "cancelled" || error?.name === "AbortError" || error?.message === "cancelled") return;
+      aiPunctuationWarning = String(error?.message || error).slice(0, 240);
+      logSpeechJob(job, "nlp-punctuation-fallback", { reason: aiPunctuationWarning });
+    } finally {
+      if (job.controller === controller) job.controller = null;
+    }
+  }
+  if (job.state === "cancelled") return;
   const captions = buildCaptions(words, {
     maxWords: 10,
     maxChars: 34,
     maxLines: captionMatchLineLimit(captionLines),
-    naturalPunctuation: !!job.naturalPunctuation,
+    naturalPunctuation: !!job.naturalPunctuation && aiPunctuationApplied,
+    onNaturalFallback: (reason) => {
+      aiPunctuationWarning ||= `智能断句无法安全套用，已恢复原有断句：${reason}`;
+      logSpeechJob(job, "semantic-caption-fallback", { reason });
+    },
   });
+  if (job.naturalPunctuation && !aiPunctuationApplied) {
+    for (const caption of captions) caption.semanticCaptionFallback = true;
+  }
   job.result = {
     transcript: words.map((word) => word.display).join(" ").replace(/\s+([，。！？、；：,.!?;:])/gu, "$1"),
     recognizedTranscript: recognizedWords.map((word) => word.display).join(" ").replace(/\s+([，。！？、；：,.!?;:])/gu, "$1"),
@@ -2222,6 +2737,11 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
     engine: job.engine || "deepgram",
     model: job.engine === 'groq' ? GROQ_STT_MODEL : job.engine === 'local' ? loadSpeechSettings().localModel : job.engine === 'gemini' ? (job.asrModel || GEMINI_SPEECH_MODEL) : DEEPGRAM_STT_MODEL,
     scriptAssisted: Boolean(correctScript),
+    aiPunctuationApplied,
+    aiPunctuationWarning,
+    semanticCaptionFallback: !!job.naturalPunctuation && (!aiPunctuationApplied || captions.some(caption => caption.semanticCaptionFallback)),
+    vadApplied: Boolean(job.vadApplied),
+    vadWarning: String(job.vadWarning || ""),
     scriptMode: forcedAlignment && correctScript ? "forced" : correctScript ? "reference" : "none",
     forcedAlignment: Boolean(forcedAlignment && correctScript),
     issues: plan?.issues || [],
@@ -2229,9 +2749,10 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
   };
   job.state = "completed";
   job.progress = 1;
+  logSpeechJob(job,"completed",{segmentCount:unique.length,wordCount:words.length,captionCount:captions.length,issueCount:plan?.issues.length||0});
 }
 
-export function startAutoCaptionAnalysis({ inputPath, duration, captionLines = 1, script = "", forcedAlignment = false, proofread = undefined, sourceClips, alignmentOnly = false,forceRecognition = false,scriptLanguage = "" } = {}) {
+export function startAutoCaptionAnalysis({ inputPath, duration, captionLines = 1, script = "", forcedAlignment = false, proofread = undefined, naturalPunctuation = false, sourceClips, alignmentOnly = false,forceRecognition = false,scriptLanguage = "" } = {}) {
   if (!canTranscribe()) throw new Error("请先配置当前选择的听写引擎，与匹配文案使用相同设置。");
   if (!inputPath) throw new Error("请先导入视频或音频。");
   const id = crypto.randomUUID();
@@ -2243,7 +2764,7 @@ export function startAutoCaptionAnalysis({ inputPath, duration, captionLines = 1
   const audioPath = path.join(tempDir, engine === 'local' ? 'audio.wav' : 'audio.flac');
   const job = {
     id,
-    kind: 'caption', engine, captionLines, forcedAlignment, proofread, inputPath,sourceClips,alignmentOnly,
+    kind: 'caption', engine, captionLines, forcedAlignment, proofread, naturalPunctuation: !!naturalPunctuation, inputPath,sourceClips,alignmentOnly,
     forceRecognition:Boolean(forceRecognition),
     manuscriptLanguage:String(scriptLanguage||''),
     speechLanguage: effectiveSpeechLanguage,
@@ -2261,7 +2782,7 @@ export function startAutoCaptionAnalysis({ inputPath, duration, captionLines = 1
   job.cacheDecision=forceRecognition?'bypassed':cached?'hit':'miss';
   logSpeechJob(job,'started',{cacheDecision:job.cacheDecision});
   if(cached){fs.rmSync(tempDir,{recursive:true,force:true});
-    void finalizeAutoCaptionAnalysis(job,cached.segments,Number(duration||0),captionLines,script,forcedAlignment,cached.fallbackText).catch(error=>{if(job.state==='cancelled')return;job.state="failed";job.error=error.message;});
+    void finalizeAutoCaptionAnalysis(job,cached.segments,Number(duration||0),captionLines,script,forcedAlignment,cached.fallbackText).catch(error=>{if(job.state==='cancelled')return;job.state="failed";job.error=error.message;logSpeechFailure(job,'cached-caption-finalize',error);});
     return {jobId:id};
   }
   const cleanup = () => {
@@ -2276,12 +2797,13 @@ export function startAutoCaptionAnalysis({ inputPath, duration, captionLines = 1
   job.child = ffmpeg;
   let ffmpegError = "";
   ffmpeg.stderr.on("data", (chunk) => { ffmpegError = (ffmpegError + chunk.toString()).slice(-6000); });
-  ffmpeg.on("error", (error) => { job.state = "failed"; job.error = error.message; cleanup(); });
+  ffmpeg.on("error", (error) => { job.state = "failed"; job.error = error.message; logSpeechFailure(job,"audio-extract-start",error); cleanup(); });
   ffmpeg.on("close", async (code) => {
     if (job.state === "cancelled") return cleanup();
     if (code !== 0 || !fs.existsSync(audioPath)) {
       job.state = "failed";
       job.error = ffmpegError || "无法提取视频音频。";
+      logSpeechFailure(job,"audio-extract-exit",job.error,{exitCode:Number.isFinite(Number(code))?Number(code):null});
       return cleanup();
     }
     job.state = "transcribing";
@@ -2307,6 +2829,7 @@ export function cancelAutoCaptionAnalysis(jobId) {
   const job = autoCaptionAnalyses.get(String(jobId || ""));
   if (!job || ["completed", "failed", "cancelled"].includes(job.state)) return false;
   job.state = "cancelled";
+  logSpeechJob(job,"cancelled");
   try { job.controller?.abort(); } catch { /* stopped */ }
   try { job.child?.kill("SIGTERM"); } catch { /* stopped */ }
   return true;

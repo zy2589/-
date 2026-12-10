@@ -669,6 +669,9 @@
     const clip = activeMainVideoClip();
     const settings = clip ? mainVideoSettings(clip) : null;
     if (!clip || !settings || !spliceShouldFreeze(settings, state.currentTime)) return;
+    const expectedSource=spliceFreezeFrame(settings);
+    if(freezeDecoder.dataset.spliceSourceUrl!==String(state.video?.url||'')||
+       Math.abs(Number(freezeDecoder.currentTime||0)-expectedSource)>.04)return;
     canvas.width = Math.max(1, Number(state.width || 1080));
     canvas.height = Math.max(1, Number(state.height || 1920));
     const ctx = canvas.getContext("2d");
@@ -1063,9 +1066,12 @@
     $("spliceCaptureFreezeFrame")?.addEventListener("click", () => {
       const target = selectedVideoTarget(); if (!target) return;
       const time = state.currentTime;
-      const source = target.type === "main"
-        ? Math.max(0, Number(getActiveVideo()?.currentTime ?? (Number(target.clip.sourceStart || 0) + Math.max(0, time - target.clip.start) * Number(state.audio.speed || 1))))
-        : Math.max(0, Number(target.clip.sourceStart || 0) + Math.max(0, time - target.clip.start) * editRate(target.clip, Number(state.audio.speed || 1)));
+      const settings=target.settings||target.clip;
+      const rate=editRate(target.clip,Number(state.audio.speed||1));
+      const localTime=Math.max(0,Math.min(Number(target.clip.end||time)-Number(target.clip.start||0),time-Number(target.clip.start||0)));
+      const source=spliceShouldFreeze(settings,time)
+        ? spliceFreezeFrame(settings)
+        : Math.max(0,Number(target.clip.sourceStart||0)+localTime*rate);
       $("spliceFreezeFrame").value = source.toFixed(3);
       updateSelectedSpliceTarget({ spliceFreezeFrame: source });
     });

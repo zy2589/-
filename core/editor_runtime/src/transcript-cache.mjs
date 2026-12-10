@@ -3,8 +3,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 export function transcriptCacheKey(inputPath, settings = {}) {
   const stat=fs.statSync(inputPath);
-  const context={version:1,path:path.resolve(inputPath),size:stat.size,mtime:stat.mtimeMs,
-    engine:settings.engine,language:settings.language,model:settings.engine==='local'?settings.localModel:settings.engine==='gemini'?settings.geminiSpeechModel||'':settings.reviewModel || ''};
+  const context={version:2,pipelineVersion:settings.pipelineVersion||'',path:path.resolve(inputPath),size:stat.size,mtime:stat.mtimeMs,
+    engine:settings.engine,language:settings.speechLanguage??settings.language,model:settings.engine==='local'?settings.localModel:settings.engine==='gemini'?settings.geminiSpeechModel||'':settings.reviewModel || ''};
   if(settings.engine==='deepgram'&&Number.isFinite(Number(settings.deepgramChunkSeconds)))context.deepgramChunkSeconds=Number(settings.deepgramChunkSeconds);
   return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
 }

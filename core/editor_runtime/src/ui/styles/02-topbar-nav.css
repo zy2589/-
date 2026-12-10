@@ -103,7 +103,9 @@
       .project-tab-strip[hidden],
       .project-tabs[hidden],
       .project-tab-scroll[hidden],
-      .export-progress-indicator[hidden] { display: none; }
+      .export-progress-indicator[hidden],
+      .topbar #exportAllOpenProjects[hidden],
+      .topbar #matchAllOpenProjects[hidden] { display: none; }
       .project-tab-scroll {
         width: 26px;
         height: 30px;

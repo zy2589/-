@@ -17,6 +17,26 @@ const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const NOT_TEXT_MODEL = /image|tts|live|embed|robot|computer-use|veo|lyria|omni|native-audio|imagen|aqa|gemma/i;
 const require = createRequire(import.meta.url);
 let antigravityLoginSession = null;
+let antigravityLoginLastStatus = null;
+
+function antigravityLoginStatus(session = antigravityLoginSession) {
+  if (!session) return antigravityLoginLastStatus || { active: false, stage: "idle" };
+  return {
+    active: !session.exited,
+    stage: session.stage || "starting",
+    oauthSelectionSent: Boolean(session.oauthSelectionSent),
+    error: session.error || "",
+  };
+}
+
+function hasGoogleOAuthLoginChoice(output = "") {
+  const text = stripTerminalControl(output).replace(/\r/g, "\n");
+  const loginPrompt =
+    /(?:select|choose|pick).{0,48}(?:login|sign.?in)|(?:login|sign.?in)\s+(?:method|options?)/i.test(text);
+  const googleChoice =
+    /(?:^|\n)\s*(?:[>❯*]\s*)?(?:(?:1[.)]|\[1\])\s*)?Google(?:\s+OAuth|\s+sign[- ]?in)?\b/im.test(text);
+  return loginPrompt && googleChoice;
+}
 
 function stripTerminalControl(value = "") {
   return String(value || "")
@@ -679,6 +699,11 @@ export function reviewReady() {
     return Boolean(settings.vertexProject && vertexServiceAccount());
   }
   return Boolean(geminiApiKey());
+}
+
+export function antigravityReviewReady() {
+  const settings = loadReviewSettings();
+  return Boolean(findAntigravityCli(settings.antigravityPath));
 }
 
 export function geminiMediaReady() {
@@ -1506,6 +1531,7 @@ export function openAntigravityLogin(input = {}) {
   if (antigravityLoginSession && !antigravityLoginSession.exited) {
     return { opened: true, waitingForCode: true, alreadyOpen: true };
   }
+  antigravityLoginLastStatus = null;
   const cli = findAntigravityCli(loadReviewSettings().antigravityPath);
   if (!cli) throw new Error("还没安装 Antigravity CLI。请先点「安装 agy」。");
   const ptyPackagePath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../vendor/node-pty");
@@ -1522,6 +1548,8 @@ export function openAntigravityLogin(input = {}) {
     terminal,
     exited: false,
     oauthSelectionSent: false,
+    stage: "starting",
+    error: "",
     outputTail: "",
     startupTimer: null,
   };
@@ -1529,18 +1557,20 @@ export function openAntigravityLogin(input = {}) {
   terminal.onData((chunk) => {
     if (session.exited) return;
     session.outputTail = `${session.outputTail}${stripTerminalControl(chunk)}`.slice(-8192);
-    if (
-      !session.oauthSelectionSent &&
-      /Select login method:/i.test(session.outputTail) &&
-      /1\.\s*Google OAuth/i.test(session.outputTail)
-    ) {
+    if (!session.oauthSelectionSent && hasGoogleOAuthLoginChoice(session.outputTail)) {
       session.oauthSelectionSent = true;
+      session.stage = "selecting-google-oauth";
       setTimeout(() => {
         if (antigravityLoginSession !== session || session.exited) return;
         try {
           terminal.write("1\r");
+          session.stage = "waiting-for-browser";
+          antigravityLoginLastStatus = antigravityLoginStatus(session);
         } catch {
           session.exited = true;
+          session.stage = "error";
+          session.error = "agy 登录终端已关闭，无法启动 Google 授权。请重新点「登录」。";
+          antigravityLoginLastStatus = antigravityLoginStatus(session);
           antigravityLoginSession = null;
         }
       }, 100);
@@ -1549,11 +1579,21 @@ export function openAntigravityLogin(input = {}) {
   terminal.onExit(() => {
     session.exited = true;
     if (session.startupTimer) clearTimeout(session.startupTimer);
+    if (!session.error && !session.oauthSelectionSent) {
+      session.stage = "error";
+      session.error = "agy 已退出，没有启动 Google 登录。请检查 agy 安装或路径后重试。";
+    } else if (session.oauthSelectionSent) {
+      session.stage = "exited";
+    }
+    antigravityLoginLastStatus = antigravityLoginStatus(session);
     if (antigravityLoginSession === session) antigravityLoginSession = null;
   });
   session.startupTimer = setTimeout(() => {
     if (antigravityLoginSession !== session || session.oauthSelectionSent) return;
     session.exited = true;
+    session.stage = "error";
+    session.error = "agy 启动后 30 秒内没有显示 Google 登录选项，登录流程未启动。请重试；若仍失败，请检查 agy 版本和路径。";
+    antigravityLoginLastStatus = antigravityLoginStatus(session);
     antigravityLoginSession = null;
     try {
       terminal.kill();
@@ -1577,6 +1617,10 @@ export function submitAntigravityAuthorizationCode(input = {}) {
   }
   session.terminal.write(`${code}\r`);
   return { submitted: true };
+}
+
+export function getAntigravityLoginStatus() {
+  return antigravityLoginStatus();
 }
 
 export function openAntigravityDocs() {
@@ -1660,6 +1704,15 @@ async function completeViaAntigravity({ system, user, model, signal, responseSch
       /* same */
     }
   }
+}
+
+export async function completeAntigravityReview({ system, user, signal = null, responseSchema = null } = {}) {
+  if (!antigravityReviewReady()) {
+    throw new Error("未找到 Antigravity CLI（agy）。请先在纠正设置里安装并登录 Antigravity。");
+  }
+  const settings = loadReviewSettings();
+  const model = mapToAntigravityModel(settings.model || DEFAULTS.model);
+  return completeViaAntigravity({ system, user, model, signal, responseSchema });
 }
 
 export async function completeGeminiReview({

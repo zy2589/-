@@ -134,13 +134,8 @@ function updateFrameSize(force = false) {
         requestAnimationFrame(() => {
           const row = $("timelineContent")?.querySelector(`[data-track-key="${CSS.escape(trackId)}"]`);
           if (!row) return;
-          const scroll = $("timelineScroll");
-          const top = row.offsetTop;
-          const bottom = top + row.offsetHeight;
-          if (top < scroll.scrollTop) scroll.scrollTop = top;
-          else if (bottom > scroll.scrollTop + scroll.clientHeight)
-            scroll.scrollTop = Math.max(0, bottom - scroll.clientHeight);
-          $("trackLabels").scrollTop = scroll.scrollTop;
+          $("timelineScroll").scrollTop = 0;
+          $("trackLabels").scrollTop = 0;
         });
       }
       let layoutDrag = null;

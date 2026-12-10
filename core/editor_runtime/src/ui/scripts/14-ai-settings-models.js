@@ -72,9 +72,11 @@ function filterSpeechLanguageList(query, languages) {
           );
           const geminiOn = engine === "gemini";
           const deepgramOn = engine === "deepgram";
+          const assemblyaiOn = engine === "assemblyai";
           const localOn = engine === "local";
           if ($("groqSpeechSettings")) $("groqSpeechSettings").style.display = engine === "groq" ? "block" : "none";
           if ($("deepgramSpeechSettings")) $("deepgramSpeechSettings").style.display = deepgramOn ? "block" : "none";
+          if ($("assemblyaiSpeechSettings")) $("assemblyaiSpeechSettings").style.display = assemblyaiOn ? "block" : "none";
           if ($("localSpeechSettings")) $("localSpeechSettings").style.display = localOn ? "block" : "none";
           const localModels = Array.isArray(s.localModels) ? s.localModels : [];
           const selectedLocal = s.localModel || "turbo-q5";
@@ -104,18 +106,24 @@ function filterSpeechLanguageList(query, languages) {
               ? "Gemini 听写使用 Gemini API Key 或 Vertex 凭证，独立于文稿纠正提供方；服务繁忙时会自动重试并切换备用 Flash 模型。只上传音频，时间戳由模型估算。专有名词会按常用写法大写。"
               : deepgramOn
                 ? "Deepgram Nova-3 词级时间戳，适合口播对齐。只上传音频。"
-                : localOn
+                : assemblyaiOn
+                  ? "AssemblyAI 优先使用 STT-3.7，自动回退 Universal-2；支持多语种词级时间戳，音频会上传到云端。"
+                  : localOn
                   ? "本机 Whisper，不上传音频。有独显会更快。默认用 Turbo Q5。"
                   : "Groq 用 Whisper 听写。纠正可用 Gemini API、Vertex 或 Antigravity CLI。";
           }
           const groqHint = s.groq?.hint ? `（${s.groq.hint}）` : "";
           const deepgramHint = s.deepgram?.hint ? `（${s.deepgram.hint}）` : "";
+          const assemblyaiHint = s.assemblyai?.hint ? `（${s.assemblyai.hint}）` : "";
           if (s.engine === "gemini") {
             $("modelBox").className = "status good";
             $("modelBox").textContent = `听写：Gemini（${s.gemini?.model || "gemini-3.7-flash"}）。凭证独立于当前纠正提供方。`;
           } else if (s.engine === "deepgram") {
             $("modelBox").className = "status good";
             $("modelBox").textContent = `听写：Deepgram Nova-3。纠正：Gemini / Vertex。${deepgramHint}`;
+          } else if (s.engine === "assemblyai") {
+            $("modelBox").className = "status good";
+            $("modelBox").textContent = `听写：AssemblyAI STT-3.7 + Universal-2 回退。纠正：Gemini / Vertex。${assemblyaiHint}`;
           } else if (s.engine === "groq") {
             $("modelBox").className = "status good";
             $("modelBox").textContent = `听写：Groq。纠正：Gemini / Vertex / Antigravity CLI。经文差异仅提示，不影响导出。${groqHint}`;
@@ -128,12 +136,15 @@ function filterSpeechLanguageList(query, languages) {
           } else if (deepgramOn) {
             $("modelBox").className = "status warn";
             $("modelBox").textContent = "听写选了 Deepgram，请先保存 Deepgram API Key。";
+          } else if (assemblyaiOn) {
+            $("modelBox").className = "status warn";
+            $("modelBox").textContent = "听写选了 AssemblyAI，请先保存 AssemblyAI API Key。";
           } else if (localOn) {
             $("modelBox").className = "status warn";
             $("modelBox").textContent = `听写选了本地 Whisper，请先下载 ${localSpec?.label || "当前模型"}（${localSpec?.sizeLabel || "模型文件"}）。`;
           } else {
             $("modelBox").className = "status warn";
-            $("modelBox").textContent = "还没有 Key。保存 Groq / Deepgram Key，或改用 Gemini / 本地 Whisper。";
+            $("modelBox").textContent = "还没有 Key。保存 Groq / Deepgram / AssemblyAI Key，或改用 Gemini / 本地 Whisper。";
           }
         } catch (e) {
           $("modelBox").className = "status error";
@@ -291,6 +302,26 @@ function filterSpeechLanguageList(query, languages) {
           toast(e.message);
         }
       }
+      async function saveAssemblyAIKey() {
+        try {
+          unwrap(await window.native.saveAssemblyAIApiKey($("assemblyaiKeyInput").value));
+          $("assemblyaiKeyInput").value = "";
+          await checkModel();
+          toast("AssemblyAI API Key 已保存");
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+      async function clearAssemblyAIKey() {
+        try {
+          unwrap(await window.native.clearAssemblyAIApiKey());
+          $("assemblyaiKeyInput").value = "";
+          await checkModel();
+          toast("已清除 AssemblyAI Key");
+        } catch (e) {
+          toast(e.message);
+        }
+      }
       async function saveGroqKey() {
         try {
           unwrap(await window.native.saveGroqApiKey($("groqKeyInput").value));
@@ -376,7 +407,7 @@ function filterSpeechLanguageList(query, languages) {
           if(state.autoTranscript?.trackId && isTrackLocked(state.autoTranscript.trackId))return toast("请先解锁字幕轨道");
           const btn = $("matchScript");
           btn.disabled = true;
-          btn.textContent = "匹配中…";
+          btn.textContent = "识别并匹配中…";
           const sourceClips = manuscriptSourceClips();
           if (!sourceClips.length) throw new Error("时间线没有保留的源音频片段，无法匹配文案");
           const { jobId } = unwrap(
@@ -433,14 +464,19 @@ function filterSpeechLanguageList(query, languages) {
               const hasDifference = selectNextScriptDifference(-1);
               updateAiReviewButton();
               renderAll();
-              if(alignmentOnly)toast(`字幕对齐完成：${reconciliation.captions.length} 条字幕，${state.reviewCaptions.length} 处待确认`);
+              const featureNotes = [];
+              if (s.result.vadWarning) featureNotes.push(`本地 VAD 失败，已改用完整音频：${s.result.vadWarning}`);
+              if (s.result.aiPunctuationWarning) featureNotes.push(`Antigravity 标点失败，已回退规则断句：${s.result.aiPunctuationWarning}`);
+              else if (s.result.aiPunctuationApplied) featureNotes.push("已完成 Antigravity 智能标点");
+              const featureNote = featureNotes.length ? `；${featureNotes.join("；")}` : "";
+              if(alignmentOnly)toast(`字幕对齐完成：${reconciliation.captions.length} 条字幕，${state.reviewCaptions.length} 处待确认${featureNote}`);
               if(!alignmentOnly)toast(
-                hasDifference
+                (hasDifference
                   ? `匹配完成：重复、错误标红，需补录内容标紫；加添内容已融入字幕并标绿。`
-                  : "匹配完成：口播与正确文案一致",
+                  : "匹配完成：口播与正确文案一致") + featureNote,
               );
               btn.disabled = false;
-              btn.textContent = "匹配文案";
+              btn.textContent = "一键识别并匹配";
               $("modelProgress").style.display = "none";
               return true;
             }
@@ -448,16 +484,16 @@ function filterSpeechLanguageList(query, languages) {
             if (s.state === "cancelled") throw new Error('文案匹配已取消');
           }
           btn.disabled = false;
-          btn.textContent = "匹配文案";
+          btn.textContent = "一键识别并匹配";
         } catch (e) {
           if(matchJobId)window.native.cancelScriptAnalysis?.(matchJobId)?.catch(()=>{});
           $("matchScript").disabled = false;
-          $("matchScript").textContent = "匹配文案";
+          $("matchScript").textContent = "一键识别并匹配";
           toast(e.message);
           return false;
         } finally {
           $("matchScript").disabled=false;
-          $("matchScript").textContent='匹配文案';
+          $("matchScript").textContent='一键识别并匹配';
           $("modelProgress").style.display='none';
         }
       }

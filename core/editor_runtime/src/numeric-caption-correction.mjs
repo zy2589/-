@@ -41,6 +41,7 @@ export function correctNumericCaptionWords(words = [], issues = []) {
     resolved.add(id);
   }
   for (const word of result) {
+    if (word.semanticVariant) continue;
     if (word.scriptureCitation || word.scriptureReference || word.userKept || word.reviewDismissed || word.matchType === 'edited' || ['repeat','addition','extra','missing','edited-timing'].includes(word.issueType)) continue;
     const expected = word.referenceExpected || word.expectedDisplay || '';
     const spoken = word.recognizedDisplay || word.originalDisplay || word.display;

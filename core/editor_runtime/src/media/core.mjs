@@ -383,7 +383,7 @@ export function preferredExportDecodeKind(encoder, hardwareDecode = "") {
 }
 
 export function exportIsStalled(job, now = Date.now(), limit) {
-  if (!job || job.frameProgress) return false;
+  if (!job) return false;
   if (!["exporting", "preparing"].includes(String(job.state || ""))) return false;
   const last = Number(job.lastProgressAt || job.startedAt || now);
   const wait = Number(limit > 0 ? limit : exportStallLimit(job));

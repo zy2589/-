@@ -38,28 +38,29 @@
               <div class="row script-match-actions" style="margin-top: 8px">
                 <button class="btn grow" id="pasteScript">粘贴文案</button
                 ><button class="btn" id="clearScript">清空</button
-                ><button class="btn primary grow" id="matchScript" type="button" title="默认复用转写记录；Shift+点击绕过缓存重新识别">
-                  匹配文案
+                ><button class="btn primary grow" id="matchScript" type="button" title="一键识别音频并对照正确文案；可确定的自动匹配，疑难项留在待处理。Shift+点击强制重新识别">
+                  一键识别并匹配
                 </button
                 >
               </div>
               <label class="small" style="display:flex;align-items:center;gap:7px;margin-top:7px">
-                <input type="checkbox" id="naturalCaptionPunctuation">
-                按正常段句分段（优先按英文逗号、句号等标点）
+                <input type="checkbox" id="naturalCaptionPunctuation" checked>
+                Antigravity 智能标点与语义断句
               </label>
+              <p class="small feature-help">识别字幕按语义分段，沿用当前字数、长度和行数；每段按词级时间顺序显示。不可用或时序异常时自动恢复原有断句。</p>
               <button class="btn wide script-clean-button" id="cleanScriptText" type="button" style="margin-top:7px" title="统一标点，清理 Markdown、空格和空行，并按完整句子自动分段；不改写正文">
-                自动校对文案
+                整理文案格式
               </button>
 
               <p class="small feature-help">清理格式与标点，保留正文措辞。</p>
-              <button class="btn wide" id="realignCaptions" title="Shift+点击绕过缓存重新识别后再对齐">字幕对齐</button>
+              <button class="btn wide" id="realignCaptions" title="按时间线音频重新校准已有字幕并补回遗漏；Shift+点击强制重新识别">重新对齐字幕</button>
               <p class="small feature-help">按修剪后的音频重新对齐，补回遗漏字幕。</p>
               <section class="auto-caption-panel" id="autoCaptionPanel">
-                <label class="small"><input type="checkbox" id="ccProofread" checked> 按正确文案校对</label>
-                <button class="btn primary wide" id="generateAutoCaptions" type="button" title="默认复用转写记录；Shift+点击绕过缓存重新识别">CC 语音字幕识别</button>
-              <p class="small feature-help">填写正确文案时，CC 会参照经文格式和专有名词大小写；勾选校对后还会对照错词、重复词和漏词。</p>
+                <label class="small"><input type="checkbox" id="ccProofread" checked> CC 识别时也对照正确文案</label>
+                <button class="btn primary wide" id="generateAutoCaptions" type="button" title="单独生成 CC 口播字幕；需要自动识别并匹配文案时用上方按钮。Shift+点击强制重新识别">单独识别口播字幕</button>
+              <p class="small feature-help">CC 用于单独生成口播字幕；勾选上方选项时也会对照正确文案。上方「一键识别并匹配」会直接识别、自动匹配确定内容，并把疑难项留在待处理。Antigravity 只处理识别后的标点与语义分段，不改写识别词；不可用或断句无法满足版式时恢复原有断句，不影响语音识别。</p>
                 <div class="progress auto-caption-progress" id="autoCaptionProgress" hidden><span></span></div>
-                <div class="small auto-caption-status" id="autoCaptionStatus">勾选后与正确文案对照：绿色口语、红色重复或错词、紫色缺词需补录。不勾选则保留识别口播，对照文案修正单词和标点，文字框标明已替换及口语补充；未填文案则直接识别。</div>
+                <div class="small auto-caption-status" id="autoCaptionStatus">单独生成口播字幕；勾选「CC 识别时也对照正确文案」后会额外标出错词、重复和漏词。</div>
               </section>
               <details class="persistent-sidebar-panel" id="recognizedCopyPanel" open>
                 <summary>识别文案</summary>
@@ -70,7 +71,7 @@
                 <button class="btn small grow" type="button" data-copy-recognized="subtitleRecognizedText">复制全文</button>
                 <button class="btn small" type="button" data-clear-recognized>清空</button>
               </div>
-              <details class="secondary-caption-tools"><summary>其他工具</summary>
+              <details class="secondary-caption-tools" open><summary>对照与整理</summary>
               <div class="row" style="margin-top: 7px">
                 <button class="btn grow" id="aiReviewStrict" disabled title="尽量只留能对应文稿的内容，多说、重读、跑题标红">
                   严格对照
@@ -79,6 +80,7 @@
                   自然流畅
                 </button>
               </div>
+              <p class="small feature-help">AI 按所选语种对照正确文稿与识别结果；只根据文字无法确认的差异会留给你试听复核，再选择替换、保留或忽略。</p>
               <button class="btn wide primary" id="globalPolish" disabled style="margin-top:7px" title="先匹配再自然纠正，自动切重录，口语并进绿字幕，清掉文稿备注；经文和神的话语只锁定等人点">
                 全局整理
               </button>
@@ -120,6 +122,7 @@
                   <option value="gemini">Gemini</option>
                   <option value="groq">Groq Whisper</option>
                   <option value="deepgram">Deepgram Nova-3（默认）</option>
+                  <option value="assemblyai">AssemblyAI STT-3.7 + Universal-2</option>
                   <option value="local">本地 Whisper（离线）</option>
                 </select>
               </label>
@@ -175,6 +178,20 @@
                 <div class="row" style="margin-top: 7px">
                   <button class="btn primary grow" id="saveDeepgramKey">保存 Deepgram Key</button>
                   <button class="btn" id="clearDeepgramKey">清除</button>
+                </div>
+              </div>
+              <div id="assemblyaiSpeechSettings" style="display:none">
+                <input
+                  class="input"
+                  id="assemblyaiKeyInput"
+                  type="password"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="粘贴 AssemblyAI API Key"
+                />
+                <div class="row" style="margin-top: 7px">
+                  <button class="btn primary grow" id="saveAssemblyAIKey">保存 AssemblyAI Key</button>
+                  <button class="btn" id="clearAssemblyAIKey">清除</button>
                 </div>
               </div>
               <div id="localSpeechSettings" style="display:none">
@@ -269,13 +286,6 @@
                 style="margin-bottom: 9px"
               >
                 保存当前样式
-              </button>
-              <button
-                class="btn primary wide"
-                id="addNewCaptionFromStyle"
-                style="margin-bottom: 12px; font-weight: 750;"
-              >
-                ➕ 在当前位置新建字幕
               </button>
               <div class="sectiontitle">字幕样式</div>
           <div class="presets" id="presetList"></div>

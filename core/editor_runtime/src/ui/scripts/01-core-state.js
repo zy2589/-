@@ -22,8 +22,9 @@
           .forEach((input) => {
             input.dataset.stepperReady = "true";
             input.dataset.resetValue ??= input.getAttribute("value") ?? "0";
+            const inInspector = !!input.closest(".inspector");
             const wrapper = document.createElement("div");
-            wrapper.className = "range-stepper";
+            wrapper.className = inInspector ? "range-stepper inspector-range-stepper" : "range-stepper";
             input.parentNode.insertBefore(wrapper, input);
             const makeButton = (direction) => {
               const button = document.createElement("button");
@@ -66,7 +67,8 @@
               input.dispatchEvent(new Event("input", { bubbles: true }));
               input.dispatchEvent(new Event("change", { bubbles: true }));
             };
-            wrapper.append(makeButton(-1), input, makeButton(1), reset);
+            if (inInspector) wrapper.append(input, reset);
+            else wrapper.append(makeButton(-1), input, makeButton(1), reset);
           });
       }
       function defaultAuxSubtitleSettings() {
@@ -296,7 +298,7 @@
         selectionFollowsPlayhead: false,
         timelineMarkers: [],
         captionLines: 1,
-        naturalCaptionPunctuation: false,
+        naturalCaptionPunctuation: true,
         captionStyle: {
           fontFamily: "Helvetica",
           fontSize: 58,
@@ -410,6 +412,8 @@
         beautyBypass: false,
         filterLook: { id: "none", intensity: 1, baseColor: null },
         lut: null,
+        exportPreparing: false,
+        exportPreparingProjectId: "",
         exportJobId: "",
         exportBackend: "",
         exportProjectId: "",
@@ -552,15 +556,26 @@
         id, name, color: { exposure, contrast, saturation, temperature, tint, gamma, vibrance, midtoneDetail, vignette },
       }));
       const filterColorKeys = ["exposure", "contrast", "saturation", "temperature", "tint", "gamma", "vibrance", "midtoneDetail", "vignette"];
+      const filterLookGroups = [
+        ["人像与肤色", ["clean", "day", "portrait", "rosy", "white", "fresh"]],
+        ["电影与胶片", ["gold", "teal", "neutral", "vintage", "matte", "contrast", "crisp", "silver"]],
+        ["冷暖氛围", ["amber", "desert", "ocean", "night", "steel", "cocoa", "champagne", "sunset"]],
+        ["柔和与明亮", ["soft", "pastel", "highkey", "fade"]],
+        ["暗调与自然色", ["lowkey", "black", "nordic", "forest"]],
+      ];
+      function filterLookCardMarkup(look) {
+        return `<button class="filter-card" data-filter-look="${escapeHtml(look.id)}" title="应用${escapeHtml(look.name)}"><span class="filter-thumb" style="${filterPreviewCss(look)}"></span><span class="filter-name">${escapeHtml(look.name)}</span></button>`;
+      }
+      function filterLookGroupsMarkup() {
+        return filterLookGroups.map(([title, ids]) => {
+          const items = ids.map((id) => filterLooks.find((look) => look.id === id)).filter(Boolean);
+          return `<details class="lut-category"><summary>${escapeHtml(title)} <span>${items.length}</span></summary><div class="lut-category-grid">${items.map((look) => filterLookCardMarkup(look)).join("")}</div></details>`;
+        }).join("");
+      }
       function renderFilterPanel() {
-        const selected = state.filterLook?.id || "none";
-        $("filterGrid").innerHTML = filterLooks.map((look) =>
-          `<button class="filter-card ${look.id === selected ? "active" : ""}" data-filter-look="${escapeHtml(look.id)}"><span class="filter-thumb" style="${filterPreviewCss(look)}"></span><span class="filter-name">${escapeHtml(look.name)}</span></button>`
-        ).join("");
-        const intensity = Math.round(Number(state.filterLook?.intensity ?? state.lut?.intensity ?? 1) * 100);
-        $("filterIntensity").value = intensity;
-        $("filterIntensityOut").textContent = `${intensity}%`;
-        $("lutStatus").textContent = state.lut?.name ? `已载入：${state.lut.name}` : "支持 .cube、.3dl、.dat、.m3d、.csp。";
+        const grid = $("filterGrid");
+        if (grid) grid.innerHTML = filterLookGroupsMarkup();
+        syncLutPresetSelection();
       }
       function filterPreviewCss(look) {
         const c = look.color || {};
@@ -571,19 +586,43 @@
         const sepia = clamp(Math.max(0, Number(c.temperature || 0)) / 65, 0, .38);
         return `filter:brightness(${brightness.toFixed(2)}) contrast(${contrast.toFixed(2)}) saturate(${saturation.toFixed(2)}) hue-rotate(${hue.toFixed(1)}deg) sepia(${sepia.toFixed(2)})`;
       }
-      function applyFilterLook(id, intensity = Number(state.filterLook?.intensity ?? 1)) {
+      function applyFilterLook(id, intensity = 1) {
         const look = filterLooks.find((item) => item.id === id);
         if (!look) return;
-        if (!state.filterLook?.baseColor || state.filterLook.id === "none")
-          state.filterLook = { ...(state.filterLook || {}), baseColor: { ...state.color } };
-        const base = state.filterLook.baseColor || {};
-        state.filterLook = { id, intensity: clamp(intensity, 0, 1), baseColor: base };
+        const grade = selectedVideoGrade?.(true);
+        if (!grade) return toast("请先在时间轨上选中一个视频片段。");
+        const previous = grade.lutPreset;
+        const base = previous?.base && typeof previous.base === "object"
+          ? previous.base
+          : Object.fromEntries(filterColorKeys.map((key) => [key, Number(grade[key] || 0)]));
+        const strength = clamp(intensity, 0, 1);
+        grade.lutPreset = { id, intensity: strength, base: { ...base } };
         state.lut = null;
         for (const key of filterColorKeys)
-          state.color[key] = Number(base[key] || 0) + Number(look.color[key] || 0) * state.filterLook.intensity;
+          grade[key] = clamp(Number(base[key] || 0) + Number(look.color[key] || 0) * strength, -100, 100);
         applyVideoCss();
-        renderFilterPanel();
+        syncSelectedClipColor?.();
+        syncLutPresetSelection();
         queueAutosave();
+      }
+      function syncLutPresetSelection() {
+        const grade = selectedVideoGrade?.(false);
+        const preset = grade?.lutPreset;
+        document.querySelectorAll("#filterGrid [data-filter-look]").forEach((button) => {
+          button.classList.toggle("active", button.dataset.filterLook === preset?.id);
+          button.disabled = !grade;
+        });
+        const slider = $("filterIntensity"), output = $("filterIntensityOut"), status = $("lutStatus");
+        if (slider) {
+          slider.disabled = !grade || !preset?.id;
+          slider.value = Math.round(Number(preset?.intensity ?? 1) * 100);
+        }
+        if (output) output.textContent = `${Math.round(Number(preset?.intensity ?? 1) * 100)}%`;
+        if (status) status.textContent = !grade
+          ? "选中视频片段后可应用 LUT 外观。"
+          : preset?.id
+            ? `当前片段：${filterLooks.find((look) => look.id === preset.id)?.name || "LUT 外观"} · 调整下方强度可混合回原校色。`
+            : "选择一个预设后可调节强度；也可直接手动校色。";
       }
       let animationMode = "enter";
       const trackMeta = {
@@ -857,6 +896,16 @@
         { name: "Kapwing · 逐词显现", category: "Kapwing 动态", style: { fontFamily: "Microsoft YaHei", fontSize: 56, fontWeight: 800, color: "#ffffff", highlightEnabled: false, stroke: 4, strokeColor: "#111111", shadow: 2, shadowColor: "#000000", shadowOpacity: .75, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "typewriter", animationDuration: .24 } },
         { name: "Kapwing · 紫粉聚焦", category: "Kapwing 动态", style: { fontFamily: "Impact", fontSize: 66, fontWeight: 900, color: "#ee7ddb", highlight: "#ff8de6", highlightEnabled: true, stroke: 3, strokeColor: "#241127", shadow: 4, shadowColor: "#6e2867", shadowOpacity: .72, shadowBlur: 7, shadowDistance: 2, backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
         { name: "Kapwing · 极简淡入", category: "Kapwing 动态", style: { fontFamily: "Helvetica", fontSize: 52, fontWeight: 700, color: "#ffffff", highlightEnabled: false, stroke: 0, shadow: 4, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 7, shadowDistance: 3, backgroundEnabled: true, background: "#101318", backgroundOpacity: .62, backgroundMode: "line", backgroundWidth: 18, backgroundHeight: 8, radius: 7, animation: "fade", animationDuration: .32 } },
+        { name: "Opus 灵感 · 粉彩泡泡", category: "Opus 灵感", style: { fontFamily: "Comic Sans MS", fontSize: 58, fontWeight: 900, color: "#fff1fb", highlight: "#ff79c8", highlightEnabled: true, stroke: 5, strokeColor: "#713c6c", shadow: 4, shadowColor: "#f05cad", shadowOpacity: .78, shadowBlur: 8, shadowDistance: 2, glow: 3, glowColor: "#ff83d2", backgroundEnabled: true, background: "#4b2947", backgroundOpacity: .72, backgroundMode: "block", backgroundWidth: 24, backgroundHeight: 13, radius: 22, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus 灵感 · 玫粉斜体", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 58, fontWeight: 900, fontItalic: true, color: "#fff7fc", highlight: "#ff58ab", highlightEnabled: true, stroke: 3, strokeColor: "#34152c", shadow: 4, shadowColor: "#fb4ba6", shadowOpacity: .8, shadowBlur: 9, shadowDistance: 2, glow: 4, glowColor: "#ff69b7", backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
+        { name: "Opus 灵感 · 青色打字机", category: "Opus 灵感", style: { fontFamily: "Courier New", fontSize: 52, fontWeight: 700, color: "#ecfbff", highlight: "#2edcf2", highlightEnabled: true, stroke: 1, strokeColor: "#0b242c", shadow: 3, shadowColor: "#001116", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 2, letterSpacing: 1.2, backgroundEnabled: true, background: "#0c2831", backgroundOpacity: .84, backgroundMode: "line", backgroundWidth: 20, backgroundHeight: 9, radius: 6, animation: "typewriter", animationDuration: .24 } },
+        { name: "Opus 灵感 · 荧光描边", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, color: "#f4fff8", highlight: "#66ff8b", highlightEnabled: true, stroke: 3, strokeColor: "#0a2112", shadow: 6, shadowColor: "#4dff82", shadowOpacity: .92, shadowBlur: 12, shadowDistance: 1, glow: 9, glowColor: "#48ff7b", backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
+        { name: "Opus · Auto Caption", category: "Opus 灵感", style: { fontFamily: "Helvetica", fontSize: 54, fontWeight: 800, captionLines: 1, color: "#ffffff", highlight: "#ffd73c", highlightEnabled: true, stroke: 4, strokeColor: "#111318", shadow: 2, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "karaoke" } },
+        { name: "Opus · Pod P", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 52, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ff42d7", highlightStyle: "text", highlightEnabled: true, activeTextColor: "#ffffff", stroke: 0, shadow: 2, shadowColor: "#000000", shadowOpacity: .72, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, wordBox: false, animation: "karaoke" } },
+        { name: "Opus · Multi-line White", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 48, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, stroke: 1, strokeColor: "#111111", shadow: 3, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Multi-line Pink", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 50, fontWeight: 800, captionLines: 2, color: "#ff8bc8", highlight: "#ffd4e9", highlightEnabled: true, stroke: 2, strokeColor: "#35142a", shadow: 3, shadowColor: "#220b1a", shadowOpacity: .82, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Yellow Hook", category: "Opus 灵感", style: { fontFamily: "Impact", fontSize: 64, fontWeight: 900, captionLines: 1, textCase: "upper", color: "#ffdc37", highlight: "#ffffff", highlightEnabled: true, stroke: 6, strokeColor: "#101010", shadow: 4, shadowColor: "#000000", shadowOpacity: .9, shadowBlur: 3, shadowDistance: 4, backgroundEnabled: false, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus · White Outline", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 58, fontWeight: 900, captionLines: 1, color: "#ffffff", highlight: "#ffc653", highlightEnabled: true, stroke: 6, strokeColor: "#111111", shadow: 4, shadowColor: "#000000", shadowOpacity: .88, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
         {
           name: "粗体黑边高亮",
           category: "主流爆款",
@@ -1142,22 +1191,33 @@
         autosaveTimer = null,
         autosaveRunning = null,
         confirmAction = null,
+        confirmPreserveScriptOption = false,
         renameProjectResolve = null;
       function showFatal(message) {
         const box = $("fatal");
         box.textContent = `剪辑助手启动异常：${message}\n请重新打开软件；如果仍然出现，请把这条提示截图发给我。`;
         box.classList.add("on");
       }
-      function askConfirm(message, action, title = "请确认") {
+      function askConfirm(message, action, title = "请确认", options = {}) {
         $('confirmAccept').textContent = '确认';
         $("confirmTitle").textContent = title;
         $("confirmMessage").textContent = message;
+        confirmPreserveScriptOption = options.preserveScriptOption === true;
+        const optionRow = $("confirmPreserveScriptRow");
+        const optionInput = $("confirmPreserveScript");
+        if (optionRow) optionRow.style.display = confirmPreserveScriptOption ? "flex" : "none";
+        if (optionInput) optionInput.checked = false;
         confirmAction = action;
         $("confirmModal").classList.add("on");
         $("confirmAccept").focus();
       }
       function closeConfirm() {
         confirmAction = null;
+        confirmPreserveScriptOption = false;
+        const optionRow = $("confirmPreserveScriptRow");
+        const optionInput = $("confirmPreserveScript");
+        if (optionRow) optionRow.style.display = "none";
+        if (optionInput) optionInput.checked = false;
         $("confirmModal").classList.remove("on");
       }
       function openRenameProjectDialog(currentName = "未命名工程", options = {}) {
@@ -1612,6 +1672,11 @@
         return true;
       }
       async function enterProject(record) {
+        await (window.__captionWorkflowPreferencesReady || Promise.resolve()).catch(() => {});
+        const workflowPreferences = window.__captionWorkflowPreferences || {};
+        const naturalCaptionPreference = typeof workflowPreferences?.naturalCaptionPunctuation === 'boolean'
+          ? workflowPreferences.naturalCaptionPunctuation
+          : true;
         state.initializing = true;
         resetEditorState();
         const data = record.data || record,
@@ -1630,7 +1695,7 @@
           audioAssets: data.audioAssets || [],
           images: data.images || [],
           titles: data.titles || [],
-          captions: data.captions || [],
+          captions: Array.isArray(data.captions) ? data.captions : [],
           autoTranscript: data.autoTranscript || null,
           recognizedText: data.recognizedText || "", recognizedTextCleared: !!data.recognizedTextCleared,
           captionRecoveryArchive: Array.isArray(data.captionRecoveryArchive) ? data.captionRecoveryArchive : [],
@@ -1640,10 +1705,10 @@
             ...(data.auxSubtitles || {}),
           },
           captionLines: normalizeCaptionLineMode(data.captionLines ?? data.captionStyle?.captionLines ?? 1),
-          naturalCaptionPunctuation: !!data.naturalCaptionPunctuation,
-          reviewCaptions: data.reviewCaptions || [],
-          issues: data.issues || [],
-          matchIssues: data.matchIssues || data.issues || [],
+          naturalCaptionPunctuation: naturalCaptionPreference,
+          reviewCaptions: Array.isArray(data.reviewCaptions) ? data.reviewCaptions : [],
+          issues: Array.isArray(data.issues) ? data.issues : [],
+          matchIssues: Array.isArray(data.matchIssues) ? data.matchIssues : (Array.isArray(data.issues) ? data.issues : []),
           alignmentOperations: data.alignmentOperations || [],
           alignmentDuration: Number(data.alignmentDuration || 0),
           removals: data.removals || [],
@@ -1784,7 +1849,12 @@
           renderPolishSidebarList();
         }
         repairScriptDifferenceLinks();
-        const staleMismatchHintsCleared = reconcileStaleAlignedMismatchHints();
+        let staleMismatchHintsCleared = 0;
+        try {
+          staleMismatchHintsCleared = reconcileStaleAlignedMismatchHints();
+        } catch (error) {
+          console.warn("Skipping stale mismatch hint cleanup for malformed project data:", error);
+        }
         ensureDynamicTracks();
         recomputeContentDuration();
         applyLayout();
@@ -1835,6 +1905,7 @@
         };
         const spoken = short(item.spokenText || item.spoken || item.text);
         const expected = short(item.expectedText);
+        if (item.type === 'repeat-detected') return `疑似重复朗读\n${spoken || '试听前后两处'} → ${short(item.matchText) || '后续片段'}`;
         const kind = item.type === 'repeat' ? '疑似重复' : item.type === 'missing' || item.action === 'missing'
           ? '疑似漏读' : ['addition','extra'].includes(item.type) ? '疑似多读' : '疑似读错';
         if (item.type !== 'mismatch') return `${kind}\n${item.type === 'missing' || item.action === 'missing' ? expected || '需试听核对' : spoken || '需试听核对'}`;
@@ -1847,6 +1918,9 @@
       function reviewClipDetails(item = {}) {
         const spoken = String(item.spokenText || item.spoken || '').replace(/^\s*[—-]\s*$/, '').trim();
         const expected = String(item.expectedText || "").replace(/^\s*[—-]\s*$/, "").trim();
+        if (item.type === 'repeat-detected') {
+          return `疑似重复朗读\n前一处：${spoken || item.text || '无文本'}\n后续：${String(item.matchText || '无文本')}\n文字相似不能判断是否重读正确；试听两处后再决定，不会自动剪切。`;
+        }
         if (item.type === 'mismatch') {
           const meaningLabel = item.meaningMode === 'dictionary' ? '词义参考' : '中文';
           const lines = [`识别：${item.spokenPhrase || spoken || '未识别到'}`];
@@ -1877,8 +1951,9 @@
       }
       function repairScriptDifferenceLinks() {
         state.reviewCaptions = (state.reviewCaptions || [])
-          .filter((item) => ["missing","repeat","mismatch","addition","extra"].includes(item.type))
+          .filter((item) => ["missing","repeat","mismatch","addition","extra","repeat-detected"].includes(item.type))
           .filter((item) =>
+            item.type === "repeat-detected" ||
             item.action === "cut" ||
             item.type === "missing" ||
             String(item.expectedText || item.spokenText || "").replace(/^\s*[—-⌫]\s*$/, "").trim(),
@@ -1886,7 +1961,7 @@
           .map((item) => ({
             ...item,
             text: reviewClipText(item),
-            action: item.type === "missing" ? "missing" : item.type === "repeat" ? "review" : "replace",
+            action: item.type === "repeat-detected" ? "review" : item.type === "missing" ? "missing" : item.type === "repeat" ? "review" : "replace",
           }));
         for (const caption of state.captions || [])
           for (const word of caption.words || []) {
@@ -1916,29 +1991,30 @@
       }
       function reconcileStaleAlignedMismatchHints() {
         const groups=new Map();
-        for (const caption of state.captions||[]) for (const word of caption.words||[]) {
+        const captions=Array.isArray(state.captions)?state.captions:[];
+        for (const caption of captions) for (const word of (Array.isArray(caption?.words)?caption.words:[])) {
           if (!word.issueId || word.issueType!=='mismatch') continue;
           const id=String(word.issueId);
           if (!groups.has(id)) groups.set(id,[]);
           groups.get(id).push(word);
         }
         const resolved=new Set();
-        for (const [id,words] of groups) {
+        groups.forEach((words,id) => {
           const safe=words.length>0&&words.every(word=>
             ['match','near'].includes(word.matchType)&&!!(word.referenceExpected||word.expectedDisplay)&&
             !word.userKept&&!word.reviewDismissed&&word.matchType!=='edited'&&word.issueType!=='edited-timing'
           );
-          if (!safe) continue;
+          if (!safe) return;
           resolved.add(id);
           for (const word of words) { word.issueId=''; word.issueType=''; word.action=''; }
-        }
+        });
         if (!resolved.size) return 0;
-        const before=(state.reviewCaptions||[]).length;
-        state.reviewCaptions=(state.reviewCaptions||[]).filter(review=>
+        const before=(Array.isArray(state.reviewCaptions)?state.reviewCaptions:[]).length;
+        state.reviewCaptions=(Array.isArray(state.reviewCaptions)?state.reviewCaptions:[]).filter(review=>
           !resolved.has(String(review.issueId||review.id))
         );
         for (const field of ['issues','matchIssues'])
-          state[field]=(state[field]||[]).filter(issue=>!resolved.has(String(issue.id||'')));
+          state[field]=(Array.isArray(state[field])?state[field]:[]).filter(issue=>!resolved.has(String(issue.id||'')));
         return before-state.reviewCaptions.length;
       }
       async function openProjectById(id) {
@@ -2019,6 +2095,7 @@
       }
       window.prepareDesktopClose = async () => {
         if (window.mediaOperationBusy) return {ok:false,error:"素材正在生成，请完成后再退出。"};
+        if (window.openProjectBackgroundExportJobs?.size) return {ok:false,error:`还有 ${window.openProjectBackgroundExportJobs.size} 个后台导出任务正在运行，请等待完成后再退出。`};
         if ($("exportModal")?.classList.contains("on") && $("cancelExport")?.textContent !== "关闭") return {ok:false,error:"请先完成或取消导出，再退出剪辑助手。"};
         if (state.exportJobId) {
           const job = state.exportBackend === "mlt"

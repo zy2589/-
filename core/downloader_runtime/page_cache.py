@@ -11,7 +11,7 @@ from app_settings import canva_page_cache_fallback_path, global_template_fallbac
 
 
 def english_brackets(text):
-    return text.translate(str.maketrans({'（':'(', '）':')','—':'-','–':'-','−':'-','―':'-'}))
+    return str(text or '').translate(str.maketrans({'（':'(', '）':')','—':'-','–':'-','−':'-','―':'-'}))
 
 
 PHONE_PATTERN=r'\+[^\S\r\n]*\d[\d ()\-（）]{6,}\d'
@@ -43,6 +43,22 @@ def extract_phone_input(text, region='US'):
     return re.sub(r'\s+', ' ', match.raw_string.translate(str.maketrans({'＋': '+'}))).strip()
 
 
+def _fallback_phone_candidate(text):
+    """Keep numeric phone entries that libphonenumber cannot match yet."""
+    value = unicodedata.normalize('NFKC', str(text or '')).translate(str.maketrans({
+        '（': '(', '）': ')', '—': '-', '–': '-', '−': '-', '―': '-',
+        '\u00a0': ' ', '\u200b': ' ', '\u2060': ' ',
+    }))
+    value = ''.join(str(unicodedata.digit(char)) if char.isdigit() else char for char in value)
+    labels = list(PHONE_LABEL_PATTERN.finditer(value))
+    candidate = value[labels[-1].end():] if labels else value
+    candidate = candidate.strip()
+    if not re.fullmatch(r'\+?[\d\s()./\-]+', candidate):
+        return ''
+    digits = re.sub(r'\D', '', candidate)
+    return candidate if 7 <= len(digits) <= 15 else ''
+
+
 def _format_nanp_phone(text, region='US', country_code_hint=1):
     """Format North American numbering-plan numbers in the established +1(area)xxx-xxxx style."""
     clean = str(text or '').strip()
@@ -67,20 +83,24 @@ def _format_nanp_phone(text, region='US', country_code_hint=1):
 
 
 def format_phone(text):
-    clean=extract_phone_input(text)
+    clean=english_brackets(extract_phone_input(text) or _fallback_phone_candidate(text))
     if not clean:return ''
     clean=re.sub(r'[ \t]+',' ',clean)
-    nanp_phone=_format_nanp_phone(clean)
-    if nanp_phone:return nanp_phone
+    if not clean.startswith('+'):
+        clean='+'+clean
+    # Normalize an already international +1 number, but never invent a
+    # country code for an entry that only needs the leading plus sign.
+    nanp_phone=_format_nanp_phone(clean) if clean.startswith('+1') else ''
+    if nanp_phone:return english_brackets(nanp_phone)
     if '(' in clean or ')' in clean:
         clean=re.sub(r'[ \t]*([()])[ \t]*',r'\1',clean)
-        return re.sub(r'[ \t]*-[ \t]*','-',clean)
+        return english_brackets(re.sub(r'[ \t]*-[ \t]*','-',clean))
     try:
         parsed=phonenumbers.parse(clean,None)
         output=phonenumbers.format_number(parsed,phonenumbers.PhoneNumberFormat.INTERNATIONAL)
-        if phonenumbers.is_possible_number(parsed) and re.sub(r'\D','',output)==re.sub(r'\D','',clean):return output
+        if phonenumbers.is_possible_number(parsed) and re.sub(r'\D','',output)==re.sub(r'\D','',clean):return english_brackets(output)
     except phonenumbers.NumberParseException:pass
-    return clean
+    return english_brackets(clean)
 
 
 def template_footer_with_phone(text, phone, previous_phone=''):
@@ -101,31 +121,19 @@ def template_footer_with_phone(text, phone, previous_phone=''):
 
 
 def format_phone_like(existing,text):
-    """Format replacement digits with the saved number's separators when possible."""
-    existing=str(existing or '').strip()
+    """Add only the leading plus and preserve the entered number."""
+    existing=english_brackets(str(existing or '').strip())
     region='US'
-    country_code_hint=1
     try:
         old_number=phonenumbers.parse(existing,None)
         region=phonenumbers.region_code_for_number(old_number) or region
-        country_code_hint=old_number.country_code
     except phonenumbers.NumberParseException:
         pass
-    text=extract_phone_input(text,region)
+    raw_text = text
+    text=extract_phone_input(raw_text,region) or _fallback_phone_candidate(raw_text)
     if not text:return ''
-    nanp_phone=_format_nanp_phone(text,region,country_code_hint)
-    if nanp_phone:return nanp_phone
     if text and not text.startswith('+'):
-        try:
-            old_number=phonenumbers.parse(existing,None)
-            country_prefix=str(old_number.country_code)
-            entered_digits=re.sub(r'\D','',text)
-            if entered_digits.startswith(country_prefix):
-                text='+'+text
-            else:
-                text='+'+country_prefix+' '+text
-        except phonenumbers.NumberParseException:
-            text='+'+text
+        text='+'+text
     old_digits=re.sub(r'\D','',existing);new_digits=re.sub(r'\D','',text)
     same_country=False
     try:
@@ -137,10 +145,10 @@ def format_phone_like(existing,text):
         # Keep the existing row/template style for non-US numbers when the
         # pasted number is compact; US numbers use their fixed format above.
         if any(char in text for char in ' ()-'):
-            return re.sub(r'\s+', ' ', text).strip()
+            return english_brackets(re.sub(r'\s+', ' ', text).strip())
         digits=iter(new_digits)
-        return ''.join(next(digits) if char.isdigit() else char for char in existing)
-    return format_phone(text)
+        return english_brackets(''.join(next(digits) if char.isdigit() else char for char in existing))
+    return english_brackets(re.sub(r'\s+', ' ', text).strip())
 
 
 def normalize_contacts(text):
@@ -229,7 +237,11 @@ def read_cache(path):
         raise parse_errors[0]
     data = _bootstrap_cache_from_audit_html(source)
     if data is None:
-        return json.loads(source.read_text(encoding='utf-8'))
+        # A clean install deliberately ships without a user's private Canva
+        # page cache or audit HTML. Treat that first-run state as an empty
+        # library; callers can create the cache on the first actual save.
+        return {'checked_at': datetime.now().isoformat(timespec='seconds'),
+                'page_count': 0, 'next_page_number': 1, 'pages': []}
     try:
         write_cache(source, data)
     except PermissionError:
@@ -338,13 +350,16 @@ def page_number_for_position(pages, position, language_code='en'):
         raise ValueError('请输入模板编号')
     if position != 1:
         raise ValueError('目前仅保留模板 1')
+    ordered = ordered_page_numbers(pages)
+    if not ordered:
+        raise ValueError('还没有引流模板。请先打开“引流模板”，点击“新增模板”，填写并保存引流文案与号码。')
     language_code = str(language_code or 'en').strip() or 'en'
-    copies = [number for number in ordered_page_numbers(pages)
+    copies = [number for number in ordered
               if pages[number].get('template_language') == language_code]
     if copies:
         return copies[0]
     if language_code == 'en':
-        source = next((number for number in ordered_page_numbers(pages)
+        source = next((number for number in ordered
                        if not pages[number].get('template_language')), None)
         if source is not None:
             return source

@@ -26,11 +26,11 @@
         const desired = (key, fallback) =>
           manual[key] && Number.isFinite(Number(layout[key])) ? Number(layout[key]) : fallback;
         const sideMin = Math.min(240, w * 0.25);
-        const inspectorMin = Math.min(245, w * 0.25);
+        const inspectorMin = Math.min(320, w * 0.32);
         const previewMin = Math.min(330, w * 0.35);
         const side = Math.round(bound(desired("side", w * 310 / 1982),
           sideMin, Math.max(sideMin, w - inspectorMin - previewMin - 10)));
-        const inspector = Math.round(bound(desired("inspector", w * 300 / 1982),
+        const inspector = Math.round(bound(desired("inspector", w * 360 / 1982),
           inspectorMin, Math.max(inspectorMin, w - side - previewMin - 10)));
         const availableHeight = Math.max(240, h - 50 - 24);
         const previewHeightMin = Math.min(300, availableHeight * 0.38);

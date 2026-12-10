@@ -1,6 +1,7 @@
 {
   "version": "2.6.0",
   "dependencies": {
+    "@fluidinference/fluidvad": "0.2.0",
     "node-pty": "1.1.0"
   }
 }

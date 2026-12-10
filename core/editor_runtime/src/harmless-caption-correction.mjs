@@ -36,6 +36,7 @@ export function correctHarmlessCaptionWords(words, issues = []) {
     resolvedIssueIds.push(id);
   }
   for(const word of result){
+    if(word.semanticVariant)continue;
     const spoken=word.recognizedDisplay || word.originalDisplay || word.display;
     const expected=word.referenceExpected || word.expectedDisplay;
     if(word.userKept || word.reviewDismissed || word.matchType==='edited' || !expected || !harmlessCaptionDifference(spoken,expected))continue;

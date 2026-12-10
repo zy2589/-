@@ -298,7 +298,8 @@ function polishSectionHtml(title, rows, emptyText) {
                 <div class="polish-card-actions">
                   <button class="btn small" data-polish-action="preview" data-start="${Number(item.start || 0)}" data-duration="${Number(item.duration || 2)}" title="跳点试听此段">▶ 试听</button>
                   <button class="btn small primary" data-polish-action="locate-issue" data-issue-id="${escapeHtml(item.id || item.issueId || "")}" title="定位并复核">定位</button>
-                  <button class="btn small" data-polish-action="replace-spoken" data-issue-id="${escapeHtml(item.id || item.issueId || "")}" title="用实际识别到的口播替换文稿字幕（Alt+点击红段）">🎙 替换为口播</button>
+                  ${item.type === "mismatch" && expected.trim() ? `<button class="btn small primary" data-polish-action="review-mismatch" data-issue-id="${escapeHtml(item.id || item.issueId || "")}" title="你已在时间轨听过时，直接选择版本；这里不会重播音频">选择字幕版本</button>` : ""}
+                  ${item.type !== "mismatch" && item.type !== "missing" ? `<button class="btn small" data-polish-action="replace-spoken" data-issue-id="${escapeHtml(item.id || item.issueId || "")}" title="用实际识别到的口播替换文稿字幕（Alt+点击红段）">🎙 替换为口播</button>` : ""}
                   <button class="btn small" data-polish-action="accept-issue" data-issue-id="${escapeHtml(item.id || item.issueId || "")}" title="确认保留（并入相邻字幕）">✓ 保留</button>
                   <button class="btn small" data-polish-action="keep-solo" data-issue-id="${escapeHtml(item.id || item.issueId || "")}" title="保留为独立字幕条，不与前后合并">✓ 独立字幕</button>
                   <button class="btn small" data-polish-action="ignore-issue" data-issue-id="${escapeHtml(item.id || item.issueId || "")}" title="忽略此项（不做任何改动）">✕ 忽略</button>
@@ -338,7 +339,8 @@ function polishSectionHtml(title, rows, emptyText) {
                 <div class="polish-card-actions">
                   <button class="btn small" data-polish-action="preview" data-start="${Number(item.start || 0)}" data-duration="${Number(item.duration || 1.8)}">▶ 试听</button>
                   <button class="btn small primary" data-polish-action="locate-issue" data-issue-id="${escapeHtml(item.issueId || item.id || "")}">定位</button>
-                  <button class="btn small" data-polish-action="replace-spoken" data-issue-id="${escapeHtml(item.issueId || item.id || "")}" title="用实际识别到的口播替换错误文稿字幕（Alt+点击红段）">🎙 替换为口播</button>
+                  ${item.type === "mismatch" && expected.trim() ? `<button class="btn small primary" data-polish-action="review-mismatch" data-issue-id="${escapeHtml(item.issueId || item.id || "")}" title="你已在时间轨听过时，直接选择版本；这里不会重播音频">选择字幕版本</button>` : ""}
+                  ${item.type !== "mismatch" ? `<button class="btn small" data-polish-action="replace-spoken" data-issue-id="${escapeHtml(item.issueId || item.id || "")}" title="用实际识别到的口播替换错误文稿字幕（Alt+点击红段）">🎙 替换为口播</button>` : ""}
                   <button class="btn small" data-polish-action="accept-issue" data-issue-id="${escapeHtml(item.issueId || item.id || "")}" title="把口播内容并入相邻字幕">✓ 并入字幕</button>
                   <button class="btn small" data-polish-action="keep-solo" data-issue-id="${escapeHtml(item.issueId || item.id || "")}" title="保留为独立字幕条，不与前后合并">✓ 独立字幕</button>
                   <button class="btn small danger" data-polish-action="cut-issue" data-issue-id="${escapeHtml(item.issueId || item.id || "")}" title="波纹切除此段">✂ 切除</button>
@@ -788,6 +790,7 @@ function polishSectionHtml(title, rows, emptyText) {
           const result = unwrap(
             await window.native.reviewScriptIssues({
               mode: strict ? "strict" : "natural",
+              language: $("manuscriptLanguage")?.value || state.manuscriptLanguage || "auto",
               script: $("scriptText").value,
               issues: sourceIssues.map((issue) => ({ ...issue })),
               operations: state.alignmentOperations || [],
@@ -797,10 +800,12 @@ function polishSectionHtml(title, rows, emptyText) {
           snapshot();
           const captionsBefore = state.captions;
           state.issues = result.issues || [];
+          const repeatedReadingMarkers = (state.reviewCaptions || []).filter(item => item.type === 'repeat-detected');
           state.reviewCaptions = (result.reviewCaptions || []).filter((item) =>
             ["missing", "repeat", "mismatch"].includes(item.type)
           );
           state.reviewCaptions = bindMatchedReviewSources(state.reviewCaptions);
+          state.reviewCaptions.push(...repeatedReadingMarkers);
           state.captions = captionsBefore;
           const autoCut = 0;
           state.lastAutoCutCount = autoCut;
@@ -928,7 +933,12 @@ function polishSectionHtml(title, rows, emptyText) {
             Math.max(Number(target.start), Number(entry.word.start)) > .005);
         const scopedEntries = entries.filter(inExactWordScope);
         const linked = scopedEntries.filter(e => e.word.issueId === issueId);
-        const selected = (linked.length ? linked : scopedEntries).filter(e => !e.word.userKept && e.word.matchType !== 'edited')
+        // When the review carries an explicit word scope, that scope is the
+        // full mismatch phrase. Per-word issueId flags may mark only its final
+        // token (for example "of" in "Ninety percent of"), so they must not
+        // narrow the replacement to that token alone.
+        const replacementCandidates = hasWordScope ? scopedEntries : (linked.length ? linked : scopedEntries);
+        const selected = replacementCandidates.filter(e => !e.word.userKept && e.word.matchType !== 'edited')
           .sort((a,b) => a.word.start-b.word.start);
         if (!selected.length) return null;
         // A split review retains the original issue's whole expectedText. Its
@@ -969,6 +979,7 @@ function polishSectionHtml(title, rows, emptyText) {
         const issueId = linkedReview?.issueId || id;
         const review = linkedReview || state.issues.find(r => r.id === issueId) || state.matchIssues?.find(r => r.id === issueId);
         if (!review) return;
+        if (review.type === 'repeat-detected') return toast('重复朗读标记只用于试听，请在检测结果里忽略或清除');
         if (review.action === 'missing' || review.type === 'missing') {
           focusScriptDifference(issueId);
           toast('这段正确文案在音频中没有读出，需要补录或重新剪辑');return;
@@ -1041,8 +1052,15 @@ function polishSectionHtml(title, rows, emptyText) {
             [...deletion.removedCaptionIds].filter(id=>!deletion.removedWords.some(item=>item.captionId===id)).length;
           renderAll();queueAutosave();toast('已删除 '+deletedCount+' 个对应字幕词句；其他文案和音视频保留');return;
         }
-        const eligible=selected.filter(r=>r.type!=='missing' && r.action!=='missing' && (mode!=='expected' || r.type==='mismatch') &&
-          !isTrackLocked(r.captionTrackId||'caption') && String(mode==='spoken'?r.spokenText:r.expectedText||'').trim());
+        const eligible=selected.filter(r=>{
+          const type=String(r.type||'');
+          const supportsMode=mode==='expected'
+            ? type==='mismatch'
+            : !['missing','repeat','repeat-detected'].includes(type);
+          return supportsMode && r.action!=='missing' &&
+            !isTrackLocked(r.captionTrackId||'caption') &&
+            String(mode==='spoken'?r.spokenText:r.expectedText||'').trim();
+        });
         if(!eligible.length)return toast('所选提示没有可采用的文案，或字幕轨道已锁定');
         let done=0;
         for(const review of eligible){
@@ -1065,12 +1083,15 @@ function polishSectionHtml(title, rows, emptyText) {
         if (text !== null) replaceReviewCaption(id, 'manual', text);
       }
       function replaceReviewWithSpoken(id) {
-        replaceReviewCaption(id, "spoken");
+        const review=state.reviewCaptions.find(item=>item.id===id||item.issueId===id);
+        if(review?.type==='mismatch')void chooseMismatchVersion(review.id);
+        else replaceReviewCaption(id, "spoken");
       }
       function cutReviewSegment(id) {
         const review = state.reviewCaptions.find(
           (item) => item.id === id || item.issueId === id,
         );
+        if (review?.type === 'repeat-detected') return toast('重复朗读标记只用于试听，不会直接剪切');
         if (!review) {
           if (state.issues.some((item) => item.id === id)) cutScriptIssue(id);
           return;
@@ -1222,6 +1243,7 @@ function polishSectionHtml(title, rows, emptyText) {
         const review = state.reviewCaptions.find(
           (item) => item.id === id || item.issueId === id,
         );
+        if (review?.type === 'repeat-detected') return toast('重复朗读标记只用于试听；请先试听前后两处');
         const issue = state.issues.find((item) => item.id === id || item.id === review?.issueId);
         if (!review && !issue) return;
         if (isTrackLocked(review?.captionTrackId || "caption") || isTrackLocked("review")) return toast("字幕或待处理轨道已锁定");
@@ -1253,6 +1275,7 @@ function polishSectionHtml(title, rows, emptyText) {
         const review = state.reviewCaptions.find(
           (item) => item.id === id || item.issueId === id,
         );
+        if (review?.type === 'repeat-detected') return toast('重复朗读标记只用于试听；请先试听前后两处');
         const issue = state.issues.find((item) => item.id === id || item.id === review?.issueId);
         if (!review && !issue) return;
         if (review && (review.type === "missing" || review.action === "missing")) {
@@ -1346,7 +1369,9 @@ function polishSectionHtml(title, rows, emptyText) {
             toast("待处理片段轨道已锁定");
             return true;
           }
-          replaceReviewWithSpoken(id);
+          const review=state.reviewCaptions.find(item=>item.id===id||item.issueId===id);
+          if(review?.type==='mismatch')void chooseMismatchVersion(review.id);
+          else replaceReviewWithSpoken(id);
           return true;
         }
         if (e.shiftKey && !(e.ctrlKey || e.metaKey)) {
@@ -1375,26 +1400,76 @@ function polishSectionHtml(title, rows, emptyText) {
         renderTimeline();
       }
       var reviewAuditionGeneration = 0;
-      async function auditionReviewSegment(id) {
-        const review = state.reviewCaptions.find(r => r.id === id || r.issueId === id);
-        if (!review) return;
+      async function auditionTimeRange(startValue, endValue, {waitForFinish=false} = {}) {
         const audition = ++reviewAuditionGeneration;
-        const start = Math.max(0, Number(review.start || 0));
-        const end = Math.min(state.duration, Number(review.end || start));
-        if (!(end > start)) return toast('这处提示没有可试听的音频');
+        const start = Math.max(0, Number(startValue || 0));
+        const end = Math.min(state.duration, Number(endValue || start));
+        if (!(end > start)) {toast('这段没有可试听的音频');return false;}
         if (state.playing) await togglePlay();
-        if (audition !== reviewAuditionGeneration) return;
+        if (audition !== reviewAuditionGeneration) return false;
         state.cutPreviewRange = null;
         seekTimeline(start);
         const expectedRequest = playRequestGeneration + 1;
         await togglePlay();
-        if (audition !== reviewAuditionGeneration || expectedRequest !== playRequestGeneration || !state.playing) return;
-        const finish = () => {
-          if (audition !== reviewAuditionGeneration || expectedRequest !== playRequestGeneration || !state.playing) return;
-          if (state.currentTime >= end) { void togglePlay(); return; }
+        if (audition !== reviewAuditionGeneration || expectedRequest !== playRequestGeneration || !state.playing) return false;
+        const monitor = (resolve) => {
+          const finish = async () => {
+            if (audition !== reviewAuditionGeneration || expectedRequest !== playRequestGeneration || !state.playing) {
+              resolve(false);return;
+            }
+            if (state.currentTime >= end) {
+              await togglePlay();resolve(true);return;
+            }
+            requestAnimationFrame(finish);
+          };
           requestAnimationFrame(finish);
         };
-        requestAnimationFrame(finish);
+        if(waitForFinish)return new Promise(resolve=>{
+          const timeout=setTimeout(()=>{
+            if(audition===reviewAuditionGeneration&&expectedRequest===playRequestGeneration&&state.playing)void togglePlay();
+            resolve(false);
+          },Math.max(5000,(end-start)*1500));
+          monitor(result=>{clearTimeout(timeout);resolve(result);});
+        });
+        monitor(()=>{});
+        return true;
+      }
+      async function auditionReviewSegment(id, options = {}) {
+        const review = state.reviewCaptions.find(r => r.id === id || r.issueId === id);
+        if (!review) return false;
+        return auditionTimeRange(review.start, review.end, options);
+      }
+      async function chooseMismatchVersion(id) {
+        let review=state.reviewCaptions.find(item=>item.id===id||item.issueId===id);
+        if(!review||review.type!=='mismatch')return false;
+        if(isTrackLocked(review.captionTrackId||'caption')||isTrackLocked('review'))return toast('字幕或待处理轨道已锁定');
+        const choice=await chooseMismatchResolution(review);
+        if(choice==='expected')return replaceReviewCaption(review.id,'expected');
+        if(choice==='spoken')return replaceReviewCaption(review.id,'spoken');
+        toast('未作替换，待处理提示仍保留');
+        return false;
+      }
+      function chooseMismatchResolution(review) {
+        return new Promise(resolve=>{
+          const dialog=document.createElement('dialog');
+          dialog.className='review-details-dialog';
+          dialog.setAttribute('aria-label','选择字幕版本');
+          const heading=document.createElement('h3');heading.textContent='按你在时间轨听到的内容选择';
+          const details=document.createElement('div');details.className='review-details-text';
+          for(const [label,value] of [['语音识别',review.spokenText||review.spoken||'（无识别文本）'],['正确文案',review.expectedText||review.expected||'（无文案）']]){
+            const row=document.createElement('p');const strong=document.createElement('strong');strong.textContent=label+'：';row.append(strong,document.createTextNode(String(value)));details.append(row);
+          }
+          const actions=document.createElement('div');actions.className='review-details-actions';
+          let settled=false;
+          const finish=choice=>{if(settled)return;settled=true;if(dialog.open)dialog.close();dialog.remove();resolve(choice);};
+          const button=(label,choice,primary=false)=>{const element=document.createElement('button');element.className='btn small'+(primary?' primary':'');element.textContent=label;element.onclick=()=>finish(choice);actions.append(element);};
+          button('使用正确文案（同音读法也选这个）','expected',true);
+          button('保留实际口播（如时态、单复数不同）','spoken');
+          button('暂不处理','');
+          dialog.addEventListener('cancel',event=>{event.preventDefault();finish('');},{once:true});
+          dialog.addEventListener('close',()=>{if(!settled){settled=true;resolve('');}dialog.remove();},{once:true});
+          dialog.append(heading,details,actions);document.body.append(dialog);dialog.showModal();
+        });
       }
       function repeatCutPreservesCaptionText(start,end) {
         const captions = state.captions || [];

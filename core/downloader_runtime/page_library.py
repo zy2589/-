@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 from pathlib import Path
 
-from page_cache import (read_pages, ordered_page_numbers, page_footer, page_design,
+from page_cache import (read_pages, ordered_page_numbers, page_footer, page_design, format_phone,
                         read_style, save_style, save_phone, save_footer,
                         save_page_name, save_page_content, resolved_cache_path,
                         language_template_numbers, duplicate_language_template,
@@ -45,8 +45,11 @@ class PageLibrary:
         self.new_template_language=tk.StringVar(master=self.window,value='法语')
         ttk.Combobox(language_tools,textvariable=self.new_template_language,
                      values=list(LANGUAGES),state='readonly',width=18).pack(fill='x',pady=(3,4))
-        ttk.Button(language_tools,text='从英语模板复制并新建',
-                   command=self.create_language_template).pack(fill='x')
+        self.add_button=ttk.Button(language_tools,text='新增模板',command=self.add)
+        self.add_button.pack(fill='x',pady=(0,4))
+        self.language_copy_button=ttk.Button(language_tools,text='从英语模板复制并新建',
+                                             command=self.create_language_template)
+        self.language_copy_button.pack(fill='x')
         self.listing=tk.Listbox(left,width=22,exportselection=False,background=colors['field'],
                                 foreground=colors['fg'],selectbackground=colors['select'],
                                 selectforeground='#ffffff',highlightbackground=colors['border'],
@@ -59,6 +62,7 @@ class PageLibrary:
         self.phone=tk.StringVar()
         ttk.Label(info,text='模板中的号码').pack(anchor='w')
         phone_entry=ttk.Entry(info,textvariable=self.phone);phone_entry.pack(fill='x',pady=(2,10))
+        phone_entry.bind('<FocusOut>',self.format_phone_entry,add='+')
         self.bind_edit_menu(phone_entry)
         self.template_2_title_var=tk.StringVar()
         self.template_2_title_var.trace_add('write',lambda *_:self.preview_phone() if self.selected==-1 else None)
@@ -117,6 +121,11 @@ class PageLibrary:
             finally:menu.grab_release()
         widget.bind('<Button-3>',popup)
 
+    def format_phone_entry(self,event=None):
+        value=self.phone.get().strip()
+        formatted=format_phone(value)
+        if formatted and formatted!=value:self.phone.set(formatted)
+
     def allowed(self):
         if self.app.active:
             messagebox.showinfo('下载进行中','请在这一批下载完成后修改模板。',parent=self.window);return False
@@ -155,12 +164,22 @@ class PageLibrary:
     def reload(self,number=None):
         self.pages=read_pages(self.path)
         self.numbers=language_template_numbers(self.pages)
+        english_pages=[page for page in self.pages.values() if not page.get('template_language')]
+        self.add_button.configure(state='disabled' if english_pages else 'normal')
+        usable_english=False
+        if english_pages:
+            try:
+                _,source_phone=page_footer(english_pages[0])
+                usable_english=bool(source_phone)
+            except ValueError:
+                pass
+        self.language_copy_button.configure(state='normal' if usable_english else 'disabled')
         self.listing.delete(0,'end')
         for position,item_number in enumerate(self.numbers,1):
             self.listing.insert('end',self.template_label(item_number,position))
         if not self.numbers:
             self.selected=None;self.phone.set('');self.text.delete('1.0','end')
-            self.notice.configure(text='没有模板，点击“新增模板”建立。');return
+            self.notice.configure(text='还没有模板。请点击左上方“新增模板”，填写固定引流文案和带国家区号的号码后保存。');return
         index=self.numbers.index(number) if number in self.numbers else 0
         self.listing.selection_set(index);self.listing.see(index);self.show()
 
@@ -215,7 +234,7 @@ class PageLibrary:
             language_name=self.language_names.get(design['template_language'],design['template_language'])
             self.notice.configure(text=f'{language_name}模板 · 文案和号码独立保存；标题里的神、耶稣、圣灵会按所选语种自动高亮。白天/黑天主题会沿用当前设置。')
         except ValueError:
-            footer='';self.phone.set(self.template_1_phone())
+            footer='';self.phone.set('' if page.get('origin')=='local' else self.template_1_phone())
             design={'footer':'','lines':[{'size':52,'bold':True,'runs':[{'text':'标题预览','color':'#000000'}]}],**read_style(self.path),
                     'template_language':page.get('template_language','en')}
             self.notice.configure(text='该模板缺少有效引流文案，请补充文案和带国家区号的号码。')
@@ -424,8 +443,10 @@ class PageLibrary:
 
     def write_catalog(self):
         self.catalog_timer=None
-        try:build(resolved_cache_path(self.path),self.path.parent/'Canva本地页面信息.html')
-        except OSError as exc:self.notice.configure(text=str(exc))
+        try:
+            if not read_pages(self.path):return
+            build(resolved_cache_path(self.path),self.path.parent/'Canva本地页面信息.html')
+        except (OSError,ValueError) as exc:self.notice.configure(text=str(exc))
 
     def close_library(self,event):
         if event.widget!=self.window:return
@@ -433,5 +454,7 @@ class PageLibrary:
         if timer is not None:
             try:self.window.after_cancel(timer)
             except tk.TclError:pass
-        try:build(resolved_cache_path(self.path),self.path.parent/'Canva本地页面信息.html')
-        except OSError:pass
+        try:
+            if not read_pages(self.path):return
+            build(resolved_cache_path(self.path),self.path.parent/'Canva本地页面信息.html')
+        except (OSError,ValueError):pass

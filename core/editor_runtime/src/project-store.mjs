@@ -369,7 +369,7 @@ export async function deleteProject(id, options = {}) {
   }
 }
 
-export function resetProject(id) {
+export function resetProject(id, options = {}) {
   const current = loadProject(id);
   const directory = projectDirectory(id);
   const media = path.join(directory, "media");
@@ -379,6 +379,9 @@ export function resetProject(id) {
     fs.renameSync(media, path.join(history, String(Date.now())));
   }
   fs.mkdirSync(media, { recursive: true, mode: 0o700 });
+  const preservedScript = options?.preserveScript === true
+    ? String(current.data?.script || current.data?.autoCaptionScript || "")
+    : undefined;
   return saveProjectSnapshot({
     projectId: id,
     projectName: current.name,
@@ -388,6 +391,7 @@ export function resetProject(id) {
       ratio: current.data?.ratio === "16:9" ? "16:9" : "9:16",
       width: current.data?.ratio === "16:9" ? 1920 : 1080,
       height: current.data?.ratio === "16:9" ? 1080 : 1920,
+      ...(preservedScript !== undefined ? {script: preservedScript} : {}),
     },
   });
 }

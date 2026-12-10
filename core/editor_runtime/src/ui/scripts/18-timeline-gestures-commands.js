@@ -431,9 +431,10 @@ function scaleTimelineClipGeometry(ratio) {
           "[data-apply-review],[data-replace-review]",
         );
         if (reviewApply) {
-          replaceReviewCaption(
-            reviewApply.dataset.applyReview || reviewApply.dataset.replaceReview,
-          );
+          const reviewId=reviewApply.dataset.applyReview||reviewApply.dataset.replaceReview;
+          const review=state.reviewCaptions.find(item=>item.id===reviewId||item.issueId===reviewId);
+          if(review?.type==='mismatch')void chooseMismatchVersion(review.id);
+          else replaceReviewCaption(reviewId);
           e.preventDefault();
           e.stopPropagation();
           return;
@@ -1772,7 +1773,8 @@ function scaleTimelineClipGeometry(ratio) {
         window.addEventListener(type, preventBrowserPageZoom, { passive: false, capture: true });
       }
       $("timelineScroll").addEventListener("scroll", () => {
-        $("trackLabels").scrollTop = $("timelineScroll").scrollTop;
+        if ($("timelineScroll").scrollTop) $("timelineScroll").scrollTop = 0;
+        if ($("trackLabels").scrollTop) $("trackLabels").scrollTop = 0;
         syncTimelineChrome();
         scheduleTimelineViewportRender();
       });
@@ -2156,7 +2158,9 @@ function scaleTimelineClipGeometry(ratio) {
       function captionLayoutPayload(mode) {
         return {
           captionLines: normalizeCaptionLineMode(mode ?? state.captionLines),
-          naturalPunctuation: !!state.naturalCaptionPunctuation || state.captionStyle?.captionMotion === "vertical-scroll",
+          naturalPunctuation: !!state.naturalCaptionPunctuation,
+          maxWords: 10,
+          maxChars: 34,
           boxWidth: state.captionTransform?.width,
           canvasWidth: state.width,
           scale: state.captionTransform?.scale || 1,
@@ -2322,6 +2326,24 @@ function scaleTimelineClipGeometry(ratio) {
         }
       };
       $("presetList").onclick = (e) => {
+        const restoreHiddenBtn = e.target.closest("[data-restore-hidden-builtin-presets]");
+        if (restoreHiddenBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          window.restoreHiddenBuiltinCaptionPresets?.();
+          return;
+        }
+        const hideBuiltinBtn = e.target.closest("[data-hide-builtin-preset]");
+        if (hideBuiltinBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          const key = hideBuiltinBtn.dataset.hideBuiltinPreset;
+          const target = presets.find((preset) => builtinCaptionPresetKey(preset) === key);
+          if (target && confirm(`确定从预设列表删除「${target.name}」吗？已应用到字幕的样式不受影响。`)) {
+            if (window.hideBuiltinCaptionPreset?.(key)) toast(`已删除预设「${target.name}」`);
+          }
+          return;
+        }
         const editBtn = e.target.closest("[data-edit-preset]");
         if (editBtn) {
           e.stopPropagation();
@@ -2397,6 +2419,13 @@ function scaleTimelineClipGeometry(ratio) {
         renderAll();
         updateInspector();
         toast(`已套用「${preset.name}」样式`);
+      };
+      $("presetList").onkeydown = (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const card = event.target.closest('.preset[role="button"]');
+        if (!card || event.target.closest(".preset-actions")) return;
+        event.preventDefault();
+        card.click();
       };
       $("presetList").onpointerover = (event) => {
         const card = event.target.closest("[data-preset]");

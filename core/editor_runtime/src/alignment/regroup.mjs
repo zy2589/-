@@ -326,7 +326,7 @@ function captionFromGroup(group, style, maxWidth, scale) {
     lineBreaks: packed.slice(1).map((line) => line.startIndex),
     lineCount: packed.length,
     timingReliable: group.every((word) =>
-      ["match", "near", "spoken_addition", ""].includes(String(word.matchType || "")) &&
+      ["match", "near", "spoken_addition", "spoken_variant", ""].includes(String(word.matchType || "")) &&
       Number(word.end) > Number(word.start) + 0.015
     ),
   };
@@ -386,6 +386,7 @@ export function regroupCaptions(words, options = {}) {
   const style = options.style || {};
   const scale = Math.max(0.2, Number(options.scale || 1));
   const maxLines = captionWrapLineLimit(options.captionLines ?? options.maxLines ?? 2);
+  const maxWords = Math.max(2, Math.min(14, Number(options.maxWords || 10)));
   const requestedWidth = Number(options.maxWidth || options.boxWidth);
   const useWidth = Number.isFinite(requestedWidth) && requestedWidth > 0;
   const maxWidth = useWidth ? captionSafeBoxWidth({ ...options, style }) : 860;
@@ -396,9 +397,13 @@ export function regroupCaptions(words, options = {}) {
   );
   const linesNeeded = (group) => {
     if (!group.length) return 0;
-    if (useWidth) return packWordsIntoLines(group, style, maxWidth, scale).length;
+    if (naturalPunctuation && group.length > maxWords) return maxLines + 1;
+    if (useWidth) {
+      const measured = packWordsIntoLines(group, style, maxWidth, scale).length;
+      return options.maxChars ? Math.max(measured, Math.ceil(formatDisplayWords(group).length / Math.max(12, Number(options.maxChars)))) : measured;
+    }
     const text = formatDisplayWords(group);
-    return Math.max(1, Math.ceil(text.length / Math.max(12, fallbackChars / maxLines)));
+    return Math.max(1, Math.ceil(text.length / fallbackChars));
   };
   const captions = [];
   let group = [];
@@ -445,23 +450,55 @@ export function regroupCaptions(words, options = {}) {
     }
     flush();
   }
+  if (naturalPunctuation) {
+    // Smart grouping must still honor the same per-caption word and character
+    // limits as the regular path. A semantic break may create more cues, but
+    // each cue keeps the original word timestamps and selected line mode.
+    for (let index = 0; index < captions.length; index += 1) {
+      const caption = captions[index];
+      if (caption.words.length > maxWords || caption.text.length > fallbackChars * maxLines) {
+        return regroupCaptions(words, { ...options, naturalPunctuation: false })
+          .map(item => ({ ...item, semanticCaptionFallback: true }));
+      }
+    }
+  }
   for (let index = 0; index < captions.length; index += 1) {
     const caption = captions[index];
     if (caption.words.length >= 2) continue;
     const previous = captions[index - 1];
     if (!previous || caption.words[0]?.reviewGapBefore || previous.words.at(-1)?.reviewGapAfter || endsCaptionSentence(previous.words.at(-1)?.display)) continue;
     const mergedWords = [...previous.words, ...caption.words];
-    if (linesNeeded(mergedWords) > maxLines) continue;
+    if (linesNeeded(mergedWords) > maxLines ||
+        (naturalPunctuation && (mergedWords.length > maxWords || formatDisplayWords(mergedWords).length > fallbackChars * maxLines))) continue;
     captions.splice(index - 1, 2, captionFromGroup(mergedWords, style, maxWidth, scale));
     index -= 1;
   }
   for (let index = 0; index < captions.length - 1; index += 1) {
     const nextStart = Number(captions[index + 1].start);
     if (Number(captions[index].end) > nextStart) {
-      captions[index].end = nextStart;
+      if (!naturalPunctuation) {
+        captions[index].end = nextStart;
+        continue;
+      }
+      const current = captions[index], next = captions[index + 1];
+      const boundary = (Number(current.end) + nextStart) / 2;
+      if (boundary <= Number(current.start) + 0.02 || boundary >= Number(next.end) - 0.02)
+        return regroupCaptions(words, { ...options, naturalPunctuation: false })
+          .map(item => ({ ...item, semanticCaptionFallback: true }));
+      current.end = boundary;
+      next.start = boundary;
     }
   }
-  return bridgeSafeCaptionGaps(captions);
+  const output = bridgeSafeCaptionGaps(captions);
+  if (naturalPunctuation && !output.every((caption, index) =>
+    Number.isFinite(Number(caption.start)) && Number.isFinite(Number(caption.end)) &&
+    Number(caption.end) > Number(caption.start) + 0.015 && caption.words.length <= maxWords &&
+    String(caption.text || "").length <= fallbackChars * maxLines &&
+    (!index || (Number(caption.start) > Number(output[index - 1].start) &&
+      Number(caption.start) >= Number(output[index - 1].end) - 0.002))
+  )) return regroupCaptions(words, { ...options, naturalPunctuation: false })
+    .map(item => ({ ...item, semanticCaptionFallback: true }));
+  return output;
 }
 
 export function regroupProjectCaptions(captions = [], options = {}) {
@@ -476,7 +513,11 @@ export function regroupProjectCaptions(captions = [], options = {}) {
   return [...groups.values()].flatMap(group => {
     const words = flattenCaptionWords(group);
     if (!words.length) return group;
-    return regroupCaptions(words, options).map(caption => {
+    const groupOptions = {
+      ...options,
+      naturalPunctuation: !!options.naturalPunctuation && !group.some(item => item.semanticCaptionFallback),
+    };
+    return regroupCaptions(words, groupOptions).map(caption => {
       const original = group.find(item => Number(item.end) > caption.start && Number(item.start) < caption.end) || group[0];
       return { ...original, ...caption, sourceStart:caption.words[0]?.sourceStart??original.sourceStart,sourceEnd:caption.words.at(-1)?.sourceEnd??original.sourceEnd,trackId: original.trackId || "caption", transcriptId: original.transcriptId || "" };
     });
@@ -518,12 +559,53 @@ export function buildCaptions(expectedWords, options = {}) {
         } : {}),
       })),
       timingReliable: group.every((word) =>
-        ["match", "near", "spoken_addition"].includes(String(word.matchType || ""))
+        ["match", "near", "spoken_addition", "spoken_variant"].includes(String(word.matchType || ""))
       ),
     });
     group = [];
   };
-  for (const word of expectedWords) {
+  if (naturalPunctuation) {
+    let sentence = [];
+    let naturalGroupingFailed = false;
+    const flushSentence = () => {
+      if (!sentence.length) return;
+      const fitsSelectedLayout = (part) => {
+        const textLength = formatDisplayWords(part).length;
+        return part.length <= maxWords && textLength <= maxChars
+          ? Math.max(1, Math.ceil(textLength / lineChars))
+          : lineCount + 1;
+      };
+      const parts = balancedNaturalGroups(sentence, lineCount, fitsSelectedLayout);
+      if (parts.some((part) => part.length > maxWords || formatDisplayWords(part).length > maxChars)) {
+        naturalGroupingFailed = true;
+      } else {
+        for (const part of parts) {
+          group = part;
+          flush();
+        }
+      }
+      sentence = [];
+    };
+    for (const word of expectedWords) {
+      if (!word.end || word.end <= word.start) continue;
+      const display = String(word.display || "").trim();
+      if (!display) continue;
+      const start = Number(word.start || 0);
+      const end = Math.max(start + 0.04, Number(word.end || start));
+      const item = { ...word, display, start, end };
+      const prior = sentence.at(-1);
+      const timingGap = prior ? start - Number(prior.end || 0) : 0;
+      if (sentence.length && (item.reviewGapBefore || prior?.reviewGapAfter || timingGap > 1.85)) flushSentence();
+      sentence.push(item);
+      if (endsCaptionSentence(display) || endsCaptionColon(display) || endsCaptionSemicolon(display)) flushSentence();
+    }
+    flushSentence();
+    if (naturalGroupingFailed) {
+      options.onNaturalFallback?.("语义分段无法满足当前字幕长度设置");
+      return buildCaptions(expectedWords, { ...options, naturalPunctuation: false, onNaturalFallback: undefined })
+        .map(item => ({ ...item, semanticCaptionFallback: true }));
+    }
+  } else for (const word of expectedWords) {
     if (!word.end || word.end <= word.start) continue;
     const candidate = [...group, word].map((item) => item.display).join(" ");
     const priorWord = group.at(-1);
@@ -578,13 +660,17 @@ export function buildCaptions(expectedWords, options = {}) {
       previous &&
       !caption.words[0]?.reviewGapBefore && !previous.words.at(-1)?.reviewGapAfter &&
       (gapFromPrevious <= 0.62 || (shortCloser && !previousClosesSentence && gapFromPrevious <= 1.8)) &&
-      (naturalPunctuation || previous.words.length + caption.words.length <= maxWords + 1) &&
+      (naturalPunctuation
+        ? previous.words.length + caption.words.length <= maxWords && formatDisplayWords([...previous.words, ...caption.words]).length <= maxChars
+        : previous.words.length + caption.words.length <= maxWords + 1) &&
       !previousClosesSentence;
     const canMergeNext =
       next &&
       !next.words[0]?.reviewGapBefore && !caption.words.at(-1)?.reviewGapAfter &&
       (gapToNext <= 0.62 || (!closesSentence && gapToNext <= 1.85)) &&
-      (naturalPunctuation || caption.words.length + next.words.length <= maxWords + 1) &&
+      (naturalPunctuation
+        ? caption.words.length + next.words.length <= maxWords && formatDisplayWords([...caption.words, ...next.words]).length <= maxChars
+        : caption.words.length + next.words.length <= maxWords + 1) &&
       !closesSentence;
     const target = closesSentence
       ? canMergePrevious
@@ -619,7 +705,34 @@ export function buildCaptions(expectedWords, options = {}) {
       index -= 1;
     }
   }
-  return bridgeSafeCaptionGaps(captions);
+  const output = bridgeSafeCaptionGaps(captions);
+  if (naturalPunctuation) {
+    let sequential = true;
+    for (let index = 0; index < output.length - 1; index += 1) {
+      const current = output[index], next = output[index + 1];
+      if (Number(current.end) <= Number(next.start) + 0.002) continue;
+      const boundary = (Number(current.end) + Number(next.start)) / 2;
+      if (boundary <= Number(current.start) + 0.02 || boundary >= Number(next.end) - 0.02) {
+        sequential = false;
+        break;
+      }
+      current.end = boundary;
+      next.start = boundary;
+    }
+    const valid = sequential && output.every((caption, index) =>
+      Number.isFinite(Number(caption.start)) && Number.isFinite(Number(caption.end)) &&
+      Number(caption.end) > Number(caption.start) + 0.015 && caption.words.length <= maxWords &&
+      String(caption.text || "").length <= maxChars &&
+      (!index || (Number(caption.start) > Number(output[index - 1].start) &&
+        Number(caption.start) >= Number(output[index - 1].end) - 0.002))
+    );
+    if (!valid) {
+      options.onNaturalFallback?.("智能分段的时间戳或长度无法可靠保证");
+      return buildCaptions(expectedWords, { ...options, naturalPunctuation: false, onNaturalFallback: undefined })
+        .map(item => ({ ...item, semanticCaptionFallback: true }));
+    }
+  }
+  return output;
 }
 
 export function buildReviewCaptions(

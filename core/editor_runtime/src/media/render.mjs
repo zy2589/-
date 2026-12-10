@@ -1740,17 +1740,35 @@ export function cleanFfmpegErrorMessage(rawStderr) {
 }
 
 function monitorExport(child, job, config, info, retry = null) {
-  let stderr = "", progressBuffer = "";
+  let stderr = "", progressBuffer = "", lastProgressSeconds = 0;
   const token = {};
   job.monitorToken = token;
   job.startedAt = job.startedAt || Date.now();
   job.lastProgressAt = Date.now();
+  job.lastProgressSeconds = 0;
   job.speed = 0;
   job.retryLock = false;
   job.encoderLabel = encoderDisplayName(job.encoder || "")+(job.decodeKind==='cuda-batch'?' · GPU 解码':'');
   const duration = Math.max(0.1, Number(config.outputDuration || info.duration || 0) / exportSpeed(config));
   const fps = Math.max(1, Number(config.fps || info.frameRate || 30));
   const abandoned = () => job.monitorToken !== token;
+  const updateProgress = (parsed) => {
+    if (parsed.seconds > 0) {
+      job.frameProgress = true;
+      job.progress = Math.max(
+        job.progress || 0,
+        Math.min(parsed.ended ? 0.99 : 0.98, parsed.seconds / duration),
+      );
+      job.stage = parsed.ended ? "muxing" : "encoding";
+      if (parsed.seconds > lastProgressSeconds + 0.001) {
+        lastProgressSeconds = parsed.seconds;
+        job.lastProgressSeconds = parsed.seconds;
+        job.lastProgressAt = Date.now();
+      }
+    }
+    if (parsed.speed > 0) job.speed = parsed.speed;
+    if (parsed.ended) job.stage = "muxing";
+  };
   const requestRetry = (reason = "") => {
     if (abandoned() || job.retryLock || !retry) return false;
     job.retryLock = true;
@@ -1763,7 +1781,7 @@ function monitorExport(child, job, config, info, retry = null) {
   };
   refreshExportJob(job);
   const stallWatch = setInterval(() => {
-    if (abandoned() || ["completed", "failed", "cancelled"].includes(job.state) || job.frameProgress) {
+    if (abandoned() || ["completed", "failed", "cancelled"].includes(job.state)) {
       clearInterval(stallWatch);
       return;
     }
@@ -1787,17 +1805,7 @@ function monitorExport(child, job, config, info, retry = null) {
     const text = chunk.toString();
     progressBuffer = (progressBuffer + text).slice(-8000);
     const parsed = parseFfmpegProgress(progressBuffer, { duration, fps });
-    if (parsed.seconds > 0) {
-      job.frameProgress = true;
-      job.progress = Math.max(
-        job.progress || 0,
-        Math.min(parsed.ended ? 0.99 : 0.98, parsed.seconds / duration),
-      );
-      job.lastProgressAt = Date.now();
-      job.stage = parsed.ended ? "muxing" : "encoding";
-    }
-    if (parsed.speed > 0) job.speed = parsed.speed;
-    if (parsed.ended) job.stage = "muxing";
+    updateProgress(parsed);
     refreshExportJob(job);
     const lastNewline = progressBuffer.lastIndexOf("\n");
     if (lastNewline > 0) progressBuffer = progressBuffer.slice(lastNewline + 1);
@@ -1808,16 +1816,7 @@ function monitorExport(child, job, config, info, retry = null) {
     stderr = (stderr + text).slice(-16000);
     if (!job.frameProgress || /progress=/i.test(text)) {
       const parsed = parseFfmpegProgress(text, { duration, fps });
-      if (parsed.seconds > 0) {
-        job.frameProgress = true;
-        job.progress = Math.max(
-          job.progress || 0,
-          Math.min(parsed.ended ? 0.99 : 0.98, parsed.seconds / duration),
-        );
-        job.lastProgressAt = Date.now();
-      }
-      if (parsed.speed > 0) job.speed = parsed.speed;
-      if (parsed.ended) job.stage = "muxing";
+      updateProgress(parsed);
       refreshExportJob(job);
     }
   });

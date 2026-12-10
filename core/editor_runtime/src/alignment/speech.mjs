@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import {captionTextDiffers} from '../caption-comparison.mjs';
+import {captionTextDiffers,captionReviewDiffers,captionInflectionEquivalent} from '../caption-comparison.mjs';
 import { normalizeWord, displayWords } from "./engine.mjs";
 
 export function manuscriptCaptionWords(aligned = {}) {
@@ -23,6 +23,7 @@ export function manuscriptCaptionWords(aligned = {}) {
         expectedDisplay: operation.expected.display,
         issueId: operation.issueId || "",
         action: operation.action || "",
+        ...(operation.spoken?.confidence != null && Number.isFinite(Number(operation.spoken.confidence)) ? { confidence: Number(operation.spoken.confidence) } : {}),
         keepWithPrevious: !!operation.expected.keepWithPrevious,
         scriptureReference: !!operation.expected.scriptureReference,
       });
@@ -42,6 +43,7 @@ export function manuscriptCaptionWords(aligned = {}) {
         expectedDisplay: "",
         issueId: operation.issueId || "",
         action: "insert",
+        ...(operation.spoken.confidence != null && Number.isFinite(Number(operation.spoken.confidence)) ? { confidence: Number(operation.spoken.confidence) } : {}),
         keepWithPrevious: !!operation.spoken.keepWithPrevious,
         scriptureReference: false,
       });
@@ -138,9 +140,10 @@ export function spokenCaptionWords(operations = []) {
     .map((operation) => {
       const spoken = operation.spoken;
       const expected = operation.expected;
+      const preserveSpokenInflection=captionInflectionEquivalent(spoken.display,expected.display);
       return {
-        display: expected.display,
-        norm: expected.norm,
+        display: preserveSpokenInflection?spoken.display:expected.display,
+        norm: preserveSpokenInflection?spoken.norm:expected.norm,
         start: spoken.start,
         end: spoken.end,
         matchType: "match",
@@ -148,6 +151,7 @@ export function spokenCaptionWords(operations = []) {
         expectedDisplay: expected.display,
         issueId: "",
         action: "",
+        ...(spoken.confidence != null && Number.isFinite(Number(spoken.confidence)) ? { confidence: Number(spoken.confidence) } : {}),
         keepWithPrevious:
           !!spoken.keepWithPrevious || !!expected.keepWithPrevious,
         scriptureReference:
@@ -161,7 +165,8 @@ export function referenceCaptionWords(aligned = {}) {
   for (const operation of aligned.operations || []) {
     if (!operation?.spoken || operation.spoken.recoveredFromManuscript) continue;
     const reliableReference = operation.expected && ["match", "near", "mismatch"].includes(operation.type);
-    const source = reliableReference ? operation.expected : operation.spoken;
+    const preserveSpokenInflection=reliableReference&&captionInflectionEquivalent(operation.spoken.display,operation.expected.display);
+    const source = reliableReference&&!preserveSpokenInflection ? operation.expected : operation.spoken;
     const display = String(source?.display || operation.spoken.display || "").trim();
     if (!display) continue;
     words.push({
@@ -169,12 +174,13 @@ export function referenceCaptionWords(aligned = {}) {
       start: Number(operation.spoken.start || 0),
       end: Math.max(Number(operation.spoken.start || 0) + 0.01, Number(operation.spoken.end || 0)),
       matchType: reliableReference ? operation.type : "spoken_addition",
-      issueType: operation.type==="mismatch"&&captionTextDiffers(operation.spoken.display,operation.expected?.display)?"mismatch":reliableReference ? "" : String(operation.issueType || operation.type || ""),
-      autoCorrected: reliableReference&&captionTextDiffers(operation.spoken.display,display),
+      issueType: operation.type==="mismatch"&&captionReviewDiffers(operation.spoken.display,operation.expected?.display)?"mismatch":reliableReference ? "" : String(operation.issueType || operation.type || ""),
+      autoCorrected: reliableReference&&!preserveSpokenInflection&&captionTextDiffers(operation.spoken.display,display),
       originalDisplay:String(operation.spoken.display||""),
       expectedDisplay: String(operation.expected?.display || ""),
       issueId: operation.issueId || "",
       action: reliableReference ? "" : "insert",
+      ...(operation.spoken.confidence != null && Number.isFinite(Number(operation.spoken.confidence)) ? { confidence: Number(operation.spoken.confidence) } : {}),
       keepWithPrevious: !!source.keepWithPrevious,
       scriptureReference: !!source.scriptureReference,
     });

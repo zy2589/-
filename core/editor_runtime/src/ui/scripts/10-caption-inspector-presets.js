@@ -336,6 +336,39 @@ function renderIssues() {
       function allCaptionPresets() {
         return [...customPresets, ...presets];
       }
+      const hiddenBuiltinCaptionPresetStorageKey = "clipassistant_hidden_builtin_caption_presets";
+      function builtinCaptionPresetKey(preset) {
+        return `${String(preset?.category || "")}::${String(preset?.name || "")}`;
+      }
+      function hiddenBuiltinCaptionPresetKeys() {
+        try {
+          const values = JSON.parse(localStorage.getItem(hiddenBuiltinCaptionPresetStorageKey) || "[]");
+          return new Set(Array.isArray(values) ? values.filter((value) => typeof value === "string") : []);
+        } catch {
+          return new Set();
+        }
+      }
+      window.hideBuiltinCaptionPreset = (key) => {
+        try {
+          const hidden = hiddenBuiltinCaptionPresetKeys();
+          hidden.add(String(key || ""));
+          localStorage.setItem(hiddenBuiltinCaptionPresetStorageKey, JSON.stringify([...hidden]));
+          renderPresets();
+          return true;
+        } catch (error) {
+          toast(`删除失败：${error.message}`);
+          return false;
+        }
+      };
+      window.restoreHiddenBuiltinCaptionPresets = () => {
+        try {
+          localStorage.removeItem(hiddenBuiltinCaptionPresetStorageKey);
+          renderPresets();
+          toast("已恢复内置预设");
+        } catch (error) {
+          toast(`恢复失败：${error.message}`);
+        }
+      };
       function presetPreviewColor(style, index) {
         const value = String(style?.color || "#ffffff").trim();
         if (/^(?:black|#0{3}|#0{6}|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(value))
@@ -403,25 +436,48 @@ function renderIssues() {
           : p.style.textCase === "none"
             ? `<span class="word">Dear God,</span><span class="word">thank You</span>`
             : `<span class="word">Amazing</span><span class="word active">Story</span>`;
-        const customActions = isCustom
+        const cardActions = isCustom
           ? `<span class="preset-actions"><button type="button" class="preset-edit-btn" data-edit-preset="${i}" title="修改自定义模板">修改</button><button type="button" class="preset-del-btn" data-del-preset="${i}" title="删除自定义模板">删除</button></span>`
-          : "";
-        return `<button class="preset" data-preset="${i}" title="${escapeHtml(p.name)}">
-          ${customActions}
+          : `<span class="preset-actions"><button type="button" class="preset-del-btn" data-hide-builtin-preset="${escapeHtml(builtinCaptionPresetKey(p))}" title="从预设列表删除">删除</button></span>`;
+        return `<div class="preset${isCustom ? " preset-custom" : " preset-system"}" role="button" tabindex="0" data-preset="${i}" title="${escapeHtml(p.name)}">
+          ${cardActions}
           <span class="captionobject anim-enter" data-animation="${escapeHtml(p.style.animation || "fade")}" style="--active:${p.style.highlight || "#ffd21f"};font-family:'${p.style.fontFamily || "Helvetica"}',sans-serif;font-weight:${p.style.fontWeight || 700};color:${presetPreviewColor(p.style, i)};-webkit-text-stroke:${Math.min(3, Math.max(0, Number(p.style.stroke || 0)) * 2)}px ${presetPreviewStroke(p.style, i)};paint-order:stroke fill;${shadowCss}background:${bg};padding:3px 6px;border-radius:${Math.min(16, p.style.radius || 0)}px">
             ${previewText}
           </span>
           <span class="small ellipsis">${escapeHtml(p.name)}</span>
-        </button>`;
+        </div>`;
       }
       function renderPresets() {
         const customHtml = customPresets.map((p, i) => renderPresetCard(p, i, true)).join("");
-        const systemHtml = presets.map((p, i) => renderPresetCard(p, customPresets.length + i, false)).join("");
+        const hiddenPresets = hiddenBuiltinCaptionPresetKeys();
+        const indexedPresets = presets
+          .map((preset, index) => ({ preset, index }))
+          .filter(({ preset }) => !hiddenPresets.has(builtinCaptionPresetKey(preset)));
+        const opusPresets = indexedPresets.filter(({ preset }) => preset.category === "Opus 灵感");
+        const opusHtml = opusPresets
+          .map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false))
+          .join("");
+        const systemPresets = indexedPresets.filter(({ preset }) => preset.category !== "Opus 灵感");
+        const systemHtml = systemPresets
+          .map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false))
+          .join("");
+        const restoreHiddenHtml = hiddenPresets.size
+          ? `<div class="preset-restore-row"><button type="button" class="btn" data-restore-hidden-builtin-presets>恢复已删除预设 (${hiddenPresets.size})</button></div>`
+          : "";
         $("presetList").innerHTML = `
-          <div class="preset-group-title">🎨 我的自定义模板 (${customPresets.length})</div>
-          <div class="preset-grid">${customHtml || '<div class="small" style="grid-column:1/-1;color:var(--muted);padding:8px 4px">暂无自定义模板，可在右侧调整属性后点击下方按钮保存。</div>'}</div>
-          <div class="preset-group-title" style="margin-top:12px">🌟 精选预设</div>
-          <div class="preset-grid">${systemHtml}</div>
+          <details class="caption-preset-folder" open>
+            <summary>🎨 我的自定义模板 (${customPresets.length})</summary>
+            <div class="preset-grid">${customHtml || '<div class="small" style="grid-column:1/-1;color:var(--muted);padding:8px 4px">暂无自定义模板，可在右侧调整属性后点击下方按钮保存。</div>'}</div>
+          </details>
+          ${opusPresets.length ? `<details class="caption-preset-folder">
+            <summary>🎬 Opus 风格灵感 (${opusPresets.length})</summary>
+            <div class="preset-grid">${opusHtml}</div>
+          </details>` : ""}
+          <details class="caption-preset-folder">
+            <summary>🌟 精选预设 (${systemPresets.length})</summary>
+            <div class="preset-grid">${systemHtml || '<div class="small" style="grid-column:1/-1;padding:8px 4px">本组预设已删除，可恢复已删除预设。</div>'}</div>
+          </details>
+          ${restoreHiddenHtml}
         `;
       }
       async function loadCustomPresets() {

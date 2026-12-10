@@ -602,8 +602,7 @@ function collapseNumberPhrases(words = []) {
 
 export function transcriptWords(segments, script = "") {
   const words = [];
-  const normalized = normalizeScriptureReferences((segments || []).map(segment => ({ ...segment, display: segment.text })), {rangeReference: script});
-  for (const segment of normalized) {
+  for (const segment of segments || []) {
     const tokens = displayWords(segment.text);
     const start = Number(segment.start || 0);
     const end = Math.max(start + 0.04, Number(segment.end || start + 0.04));
@@ -612,6 +611,7 @@ export function transcriptWords(segments, script = "") {
         display: token.display,
         norm: token.norm,
         expansion: token.expansion,
+        ...(segment.confidence != null && Number.isFinite(Number(segment.confidence)) ? { confidence: Number(segment.confidence) } : {}),
         keepWithPrevious: !!token.keepWithPrevious,
         scriptureReference: !!token.scriptureReference,
         start: start + ((end - start) * index) / Math.max(1, tokens.length),
@@ -619,7 +619,11 @@ export function transcriptWords(segments, script = "") {
       }),
     );
   }
-  return collapseNumberPhrases(words);
+  // Normalize a citation over the complete timed token stream. ASR providers
+  // often split “John / chapter / three / verse / sixteen” into separate
+  // segments; normalizing each segment alone leaves those tokens as false
+  // omissions/additions and creates several review clips for one reference.
+  return collapseNumberPhrases(normalizeScriptureReferences(words, {rangeReference: script}));
 }
 
 function markStrictScriptWords(words = []) {
@@ -661,7 +665,8 @@ function markStrictScriptWords(words = []) {
 }
 
 export function scriptWords(script) {
-  const words = markStrictScriptWords(displayWords(script));
+  const marked = markStrictScriptWords(displayWords(script));
+  const words = normalizeScriptureReferences(marked, {rangeReference: script});
   // Clock times are commonly spoken without “:00” or AM/PM (for example,
   // “8 to 10”).  Collapse only exact-hour clock notation into one alignment
   // unit while preserving the manuscript display verbatim.  Scripture such as

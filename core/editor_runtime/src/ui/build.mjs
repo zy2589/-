@@ -182,7 +182,7 @@ function validateUiArtifacts({ combinedBody, combinedJs, fullHtml }) {
   const tabNav = inspector.match(/<nav\s+class="tabs">([\s\S]*?)<\/nav>/)?.[1] || '';
   const tabs = Array.from(tabNav.matchAll(/data-inspect="([^"]+)"/g), match => match[1]);
   requireBuildCheck(
-    tabs.join(',') === 'basic,splice,color,filter,audio',
+    tabs.join(',') === 'basic,color,audio',
     `属性栏标签顺序或数量异常：${tabs.join(',') || '未找到标签'}`,
   );
   requireBuildCheck(

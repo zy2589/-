@@ -1,6 +1,12 @@
 .recognized-copy-field { margin: 10px 0; }
 .recognized-copy { min-height: 140px; max-height: 300px; resize: vertical; }
-#autoCaptionPanel, #side-subtitle { box-sizing: border-box; width: 100%; max-width: 420px; margin-inline: auto; }
+#autoCaptionPanel { box-sizing: border-box; width: 100%; max-width: 420px; margin-inline: auto; }
+#side-subtitle { box-sizing: border-box; width: 100%; max-width: none; margin: 0; }
+#side-subtitle, #side-subtitle * { box-sizing: border-box; }
+#side-subtitle > :not(.divider) { box-sizing: border-box; width: min(100%, 420px); max-width: 420px; margin-left: 0; margin-right: auto; }
+#side-subtitle > label.field { display: block; }
+#side-subtitle > .divider { width: auto; max-width: none; margin: 12px -12px; }
 .recognized-copy-actions { margin: -3px 0 12px; }
 
 #side-subtitle #scriptText, #side-subtitle #subtitleRecognizedText { box-sizing: border-box; width: 100%; height: 96px; min-height: 96px; max-height: 96px; overflow-y: auto; resize: none; }
+#side-subtitle > #scriptText { width: min(100%, 420px); }

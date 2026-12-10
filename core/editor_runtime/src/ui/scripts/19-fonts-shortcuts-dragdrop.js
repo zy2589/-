@@ -308,6 +308,18 @@ function registerFontFace(font) {
               renderPolishSidebarList();
               return;
             }
+            if (action === "replace-expected") {
+              const issueId = actionBtn.dataset.issueId;
+              void chooseMismatchVersion(issueId);
+              renderPolishSidebarList();
+              return;
+            }
+            if (action === "review-mismatch") {
+              const issueId = actionBtn.dataset.issueId;
+              void chooseMismatchVersion(issueId);
+              renderPolishSidebarList();
+              return;
+            }
             if (action === "keep-solo") {
               const issueId = actionBtn.dataset.issueId;
               keepSoloReviewSegment(issueId);
@@ -436,9 +448,27 @@ function registerFontFace(font) {
           const result = unwrap(await window.native.openAntigravityLogin({source:"review-settings",userInitiated:true}));
           $("antigravityHint").className = "status";
           $("antigravityHint").textContent = result.alreadyOpen
-            ? "登录流程仍在运行。完成浏览器授权后点「检测」；若页面显示授权码，再粘贴到下方提交。"
-            : "正在启动 Google 登录。完成浏览器授权后点「检测」；若页面显示授权码，再粘贴到下方提交。";
-          toast("登录流程已启动");
+            ? "登录流程仍在运行，正在确认 Google 授权是否已打开…"
+            : "agy 已启动，正在等待 Google 登录选项…";
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            const login = unwrap(await window.native.getAntigravityLoginStatus());
+            if (login.oauthSelectionSent || login.stage === "waiting-for-browser") {
+              $("antigravityHint").className = "status";
+              $("antigravityHint").textContent = "已启动 Google 登录。完成浏览器授权后点「检测」；若页面显示授权码，再粘贴到下方提交。";
+              toast("Google 登录已启动");
+              return;
+            }
+            if (login.error || login.stage === "error") {
+              $("antigravityHint").className = "status error";
+              $("antigravityHint").textContent = login.error || "agy 登录流程没有启动，请检查安装和路径后重试。";
+              toast("登录流程未启动");
+              return;
+            }
+          }
+          $("antigravityHint").className = "status warn";
+          $("antigravityHint").textContent = "agy 仍在启动，但尚未确认 Google 登录选项。稍后可点「检测」；若没有打开浏览器，请重试登录。";
+          toast("尚未确认 Google 登录已打开");
         } catch (e) {
           $("antigravityHint").className = "status error";
           $("antigravityHint").textContent = e.message;
@@ -515,6 +545,8 @@ function registerFontFace(font) {
       $("clearGroqKey").onclick = clearGroqKey;
       $("saveDeepgramKey").onclick = saveDeepgramKey;
       $("clearDeepgramKey").onclick = clearDeepgramKey;
+      $("saveAssemblyAIKey").onclick = saveAssemblyAIKey;
+      $("clearAssemblyAIKey").onclick = clearAssemblyAIKey;
       if ($("downloadLocalModel")) $("downloadLocalModel").onclick = downloadModel;
       $("speechEngine").onchange = async () => {
         unwrap(await window.native.saveSpeechSettings({ engine: $("speechEngine").value }));
@@ -522,6 +554,7 @@ function registerFontFace(font) {
         const labels = {
           gemini: "Gemini / Vertex",
           deepgram: "Deepgram",
+          assemblyai: "AssemblyAI",
           groq: "Groq",
           local: "本地 Whisper",
         };
@@ -831,14 +864,34 @@ function registerFontFace(font) {
         )
           $("exportModal").classList.remove("on");
       };
+      $("showExportProgress").onclick = showExportProgressPanel;
+      $("backgroundExport").onclick = () => $("exportModal").classList.remove("on");
+      document.addEventListener("pointerdown", (event) => {
+        const modal = $("exportModal");
+        if (!modal?.classList.contains("on") || !modal.classList.contains("background-mode")) return;
+        if (event.target.closest?.("#showExportProgress")) return;
+        if (modal.querySelector(".dialog")?.contains(event.target)) return;
+        modal.classList.remove("on");
+      }, true);
       $("cancelExport").onclick = async () => {
+        if (state.exportPreparing) {
+          toast("导出任务正在准备，准备完成后才能取消");
+          return;
+        }
         if (state.exportJobId) {
           try {
             await nativeCall("cancelExport", state.exportJobId);
           } catch {}
           state.exportJobId = "";
+          state.exportBackend = "";
+          state.exportProjectId = "";
+          state.exportPreparing = false;
+          state.exportPreparingProjectId = "";
+          $("backgroundExport").hidden = true;
+          $("exportModal").classList.remove("background-mode");
           $("exportStatus").textContent = "已取消导出";
           $("cancelExport").textContent = "关闭";
+          updateExportProgressIndicator("导出已取消");
           return;
         }
         $("exportModal").classList.remove("on");
@@ -846,6 +899,7 @@ function registerFontFace(font) {
       $("colorControls").oninput = (e) => {
         const grade = selectedVideoGrade?.(true);
         if (!grade) return;
+        delete grade.lutPreset;
         if (e.target.dataset.color) {
           grade[e.target.dataset.color] = Number(e.target.value);
           $(`${e.target.dataset.color}Out`).textContent = e.target.value;
@@ -1123,6 +1177,23 @@ function registerFontFace(font) {
         const active = document.activeElement;
         if (isTypingField(active)) active.blur();
       }
+      async function pasteCaptionRowFromClipboard(row) {
+        const editor = row?.querySelector?.("textarea[data-caption-edit], textarea[data-auto-caption-edit]");
+        if (!editor) return toast("请先选择要粘贴的字幕行");
+        const captionId = editor.dataset.captionEdit || editor.dataset.autoCaptionEdit;
+        const caption = state.captions.find((item) => item.id === captionId);
+        if (!caption) return;
+        if (isTrackLocked(caption.trackId || "caption")) return toast("字幕轨已锁定");
+        try {
+          const text = String(unwrap(await window.native.readClipboard()) ?? "");
+          if (!text) return toast("剪贴板为空");
+          editor.focus();
+          editor.setRangeText(text, 0, editor.value.length, "end");
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
+        } catch (error) {
+          toast(error?.message || "读取剪贴板失败");
+        }
+      }
       function handleEditorShortcut(e) {
         if (globalThis.mediaOperationBusy) { e.preventDefault(); return; }
         if (!state.editorActive) return;
@@ -1130,6 +1201,35 @@ function registerFontFace(font) {
         const textEditing = isTypingField(target);
         const command = e.metaKey || e.ctrlKey;
         const code = e.code || "";
+        const selection = window.getSelection?.();
+        const textModuleRoots = [$("side-subtitle"), $("autoTranscriptList"), $("captionInspectorList")].filter(Boolean);
+        const elementFromNode = (node) => node?.nodeType === 1 ? node : node?.parentElement;
+        const rootForNode = (node) => {
+          const element = elementFromNode(node);
+          return textModuleRoots.find((root) => element && root.contains(element)) || null;
+        };
+        const targetModuleRoot = rootForNode(target);
+        const selectedModuleRoot = selection && !selection.isCollapsed
+          ? textModuleRoots.find((root) =>
+              root.contains(selection.anchorNode) && root.contains(selection.focusNode)) || null
+          : null;
+        const moduleRoot = targetModuleRoot || selectedModuleRoot;
+        const targetCaptionRow = target?.closest?.("[data-caption-row], [data-auto-caption-row]");
+        const selectedCaptionRow = selection && !selection.isCollapsed
+          ? [selection.anchorNode, selection.focusNode]
+              .map((node) => elementFromNode(node)?.closest?.("[data-caption-row], [data-auto-caption-row]"))
+              .find((row) => row && selectedModuleRoot?.contains(row)) || null
+          : null;
+        const captionRow = (targetModuleRoot?.contains(targetCaptionRow) && targetCaptionRow) || selectedCaptionRow;
+        if (command && code === "KeyC" && moduleRoot) return;
+        if (command && code === "KeyV" && moduleRoot && !textEditing) {
+          if (captionRow) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            void pasteCaptionRowFromClipboard(captionRow);
+          }
+          return;
+        }
         if (!e.isComposing && e.shiftKey && !command && !e.altKey && (code === "KeyF" || String(e.key).toLowerCase() === "f") && !textEditing) {
           e.preventDefault();
           e.stopImmediatePropagation();

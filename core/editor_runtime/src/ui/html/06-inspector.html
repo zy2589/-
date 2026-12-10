@@ -1,16 +1,16 @@
 <aside class="inspector">
           <nav class="tabs">
             <button class="tab active" data-inspect="basic">属性</button
-            ><button class="tab" data-inspect="splice">布局</button
             ><button class="tab" data-inspect="color">调色</button
-            ><button class="tab feature-retired" data-inspect="filter" hidden aria-hidden="true">滤镜</button
             ><button class="tab" data-inspect="audio">音频</button>
           </nav>
           <div class="inspectbody">
             <div class="sidepage active" id="inspect-basic">
               <div class="inspectsection">
                 <h3 id="selectionTitle">视频属性</h3>
-                <p class="small pip-content-property-hint" id="pipContentPropertyHint" hidden>这些属性只调整画中画框内的视频或图片。外框大小和位置请在“布局”页调整。</p>
+                <p class="small pip-content-property-hint" id="pipContentPropertyHint" hidden>这些属性只调整画中画框内的视频或图片；外框可直接在预览画面中拖动。</p>
+                <details class="inspector-property-group" open>
+                  <summary>变换与构图</summary>
                 <div class="field">
                   <div class="fieldhead">
                     <span>等比例缩放</span><output id="scaleOut">100%</output>
@@ -41,12 +41,16 @@
                   <label><span class="small">左右移动 X</span><input class="range" id="objectXRange" type="range" min="-1920" max="1920" step="1" value="0" aria-label="左右移动 X" /></label>
                   <label><span class="small">上下移动 Y</span><input class="range" id="objectYRange" type="range" min="-1920" max="1920" step="1" value="0" aria-label="上下移动 Y" /></label>
                 </div>
-                <div class="field" id="visualProperties">
-                  <div class="fieldhead"><span>旋转</span><output id="rotationOut">0°</output></div>
-                  <input class="range" id="objectRotation" type="range" min="-180" max="180" step="1" value="0" data-default="0" />
-                  <div class="fieldhead" style="margin-top:10px"><span>不透明度</span><output id="opacityOut">100%</output></div>
-                  <input class="range" id="objectOpacity" type="range" min="0" max="100" step="1" value="100" data-default="100" />
-                  <label class="field"><span class="small">混合模式</span>
+                <div id="visualProperties" class="visual-property-controls">
+                  <div class="field">
+                    <div class="fieldhead"><span>旋转</span><output id="rotationOut">0°</output></div>
+                    <input class="range" id="objectRotation" type="range" min="-180" max="180" step="1" value="0" data-default="0" />
+                  </div>
+                  <div class="field">
+                    <div class="fieldhead"><span>不透明度</span><output id="opacityOut">100%</output></div>
+                    <input class="range" id="objectOpacity" type="range" min="0" max="100" step="1" value="100" data-default="100" />
+                  </div>
+                  <label class="field visual-blend-field"><span class="small">混合模式</span>
                     <select class="select" id="objectBlendMode">
                       <option value="normal">正常</option><option value="multiply">正片叠底</option>
                       <option value="screen">滤色</option><option value="overlay">叠加</option>
@@ -56,29 +60,31 @@
                       <option value="difference">差值</option><option value="exclusion">排除</option>
                     </select>
                   </label>
-                  <div id="cropProperties" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                      <span style="font-weight:600;font-size:13px;">画面裁剪</span>
-                      <button class="btn small" id="resetCropBtn" style="padding:2px 8px;font-size:11px;">重置裁剪</button>
+                  <details class="inspector-property-group crop-property-group" id="cropProperties" open>
+                    <summary>画面裁剪</summary>
+                    <div class="inspectsection">
+                      <div class="row crop-actions">
+                        <button class="btn small" id="resetCropBtn" type="button">重置裁剪</button>
+                        <button class="btn small" id="manualCropBtn" type="button">手动拖动裁剪</button>
+                      </div>
+                      <div class="field">
+                        <div class="fieldhead"><span>上裁剪</span><output id="cropTopOut">0%</output></div>
+                        <input class="range" id="cropTop" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
+                      </div>
+                      <div class="field">
+                        <div class="fieldhead"><span>下裁剪</span><output id="cropBottomOut">0%</output></div>
+                        <input class="range" id="cropBottom" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
+                      </div>
+                      <div class="field">
+                        <div class="fieldhead"><span>左裁剪</span><output id="cropLeftOut">0%</output></div>
+                        <input class="range" id="cropLeft" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
+                      </div>
+                      <div class="field">
+                        <div class="fieldhead"><span>右裁剪</span><output id="cropRightOut">0%</output></div>
+                        <input class="range" id="cropRight" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
+                      </div>
                     </div>
-                    <button class="btn" id="manualCropBtn" type="button">手动拖动裁剪</button>
-                    <div class="field">
-                      <div class="fieldhead"><span>上裁剪</span><output id="cropTopOut">0%</output></div>
-                      <input class="range" id="cropTop" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
-                    </div>
-                    <div class="field">
-                      <div class="fieldhead"><span>下裁剪</span><output id="cropBottomOut">0%</output></div>
-                      <input class="range" id="cropBottom" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
-                    </div>
-                    <div class="field">
-                      <div class="fieldhead"><span>左裁剪</span><output id="cropLeftOut">0%</output></div>
-                      <input class="range" id="cropLeft" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
-                    </div>
-                    <div class="field">
-                      <div class="fieldhead"><span>右裁剪</span><output id="cropRightOut">0%</output></div>
-                      <input class="range" id="cropRight" type="range" min="0" max="95" step="0.01" value="0" data-default="0" />
-                    </div>
-                  </div>
+                  </details>
                 </div>
                 <div class="row field">
                   <button class="btn grow" id="fitObject">适应画布</button
@@ -87,10 +93,13 @@
                 <div class="status" id="multiTransformHint" style="display:none">
                   已多选画面片段：缩放、位置、旋转、裁剪会同步应用到全部所选画面，可撤销。
                 </div>
+                </details>
               </div>
               <div id="textProperties">
+                <details class="inspector-property-group" open>
+                <summary>文字与排版</summary>
                 <div class="inspectsection">
-                  <h3>文字</h3>
+                  <h3>文字与排版</h3>
                   <div class="field">
                     <input
                       class="input"
@@ -246,9 +255,12 @@
                     <input class="range" id="glow" type="range" min="0" max="80" step="0.5" value="0" />
                   </div>
                 </div>
+                </details>
+                <details class="inspector-property-group">
+                <summary>文字背景</summary>
                 <div class="inspectsection">
                   <div class="switch">
-                    <span>文字背景</span
+                    <span>启用背景</span
                     ><input id="backgroundEnabled" type="checkbox" />
                   </div>
                   <div class="background-mode-tabs field">
@@ -271,9 +283,10 @@
                   <div class="field"><div class="fieldhead"><span>Y 轴偏移</span><output id="backgroundYOut">0</output></div><input class="range" id="backgroundY" type="range" min="-100" max="100" value="0" /></div>
                   <div class="field"><div class="fieldhead"><span>背景圆角</span><output id="backgroundRadiusOut">12</output></div><input class="range" id="backgroundRadius" type="range" min="0" max="100" value="12" /></div>
                 </div>
+                </details>
               </div>
             </div>
-            <div class="sidepage" id="inspect-splice">
+            <div class="sidepage" id="inspect-splice" hidden aria-hidden="true">
               <div class="sectiontitle">画面布局</div>
               <p class="small" style="margin:0 0 10px">先选布局，再直接把素材拖进预览中的分区。点选视频画面即可单独移动取景。</p>
               <div class="splice-layout-grid">
@@ -321,9 +334,11 @@
               </details>
             </div>
             <div class="sidepage" id="inspect-color">
-              <div class="inspectsection">
+              <details class="inspector-property-group" open>
+                <summary>主校色</summary>
+                <div class="inspectsection">
                 <div class="grade-panel-head">
-                  <div><h3>主校色</h3><span>PRIMARY CORRECTION · REC.709</span></div>
+                  <div><span>PRIMARY CORRECTION · REC.709</span></div>
                   <div class="grade-node active"><i>01</i><b>基础校正</b></div>
                 </div>
                 <div class="grade-presets field">
@@ -332,34 +347,31 @@
                   <button class="btn" data-grade-preset="cinema">电影对比</button>
                 </div>
                 <p class="small" id="colorSelectionHint">请先在时间轨上选中一个视频片段，再进行单独调色。</p>
+                <details class="lut-preset-library" id="lutPresetLibrary">
+                  <summary>常用 LUT 外观 <span>30 款 · 分类浏览</span></summary>
+                  <p class="small">选择后写入当前视频片段的调色参数，可继续手动微调。</p>
+                  <div class="filter-grid field" id="filterGrid"></div>
+                  <div class="field lut-strength-control">
+                    <div class="fieldhead"><span>预设强度</span><output id="filterIntensityOut">100%</output></div>
+                    <input class="range" id="filterIntensity" type="range" min="0" max="100" value="100" disabled />
+                  </div>
+                  <div class="small lut-preset-status" id="lutStatus">选中视频后可应用 LUT 外观；应用后可直接调整下方校色参数。</div>
+                </details>
                 <div id="colorControls"></div>
                 <div class="row field">
                   <button class="btn grow" id="resetColor">重置调色</button
                   ><button class="btn grow" id="toggleColor">对比原片</button>
                 </div>
-              </div>
-              <div class="inspectsection">
-                <h3>导出效果</h3>
+                </div>
+              </details>
+              <details class="inspector-property-group">
+                <summary>导出效果</summary>
+                <div class="inspectsection">
                 <p class="small">
                   Lift、Gamma、Gain 分别控制暗部、中间调和亮部；枢轴改变对比度中心，所有参数都会写入导出视频。
                 </p>
-              </div>
-            </div>
-            <div class="sidepage feature-retired" id="inspect-filter" hidden aria-hidden="true">
-              <div class="inspectsection">
-                <div class="grade-panel-head"><div><h3>创意外观</h3><span>LOOK / LUT</span></div><div class="grade-node"><i>02</i><b>外观</b></div></div>
-                <p class="small">30 款内置效果使用真实调色参数，预览与导出一致；选择视频后点击即可套用。</p>
-                <div class="filter-grid field" id="filterGrid"></div>
-                <div class="field">
-                  <div class="fieldhead"><span>滤镜强度</span><output id="filterIntensityOut">100%</output></div>
-                  <input class="range" id="filterIntensity" type="range" min="0" max="100" value="100" />
                 </div>
-                <div class="row field">
-                  <button class="btn grow" id="importLut">导入 LUT</button>
-                  <button class="btn grow" id="clearFilter">清除滤镜</button>
-                </div>
-                <div class="status" id="lutStatus">支持 .cube、.3dl、.dat、.m3d、.csp。</div>
-              </div>
+              </details>
             </div>
             <div class="sidepage" id="inspect-beauty" hidden aria-hidden="true">
               <div class="inspectsection">
@@ -399,8 +411,9 @@
               </div>
             </div>
             <div class="sidepage" id="inspect-audio">
-              <div class="inspectsection">
-                <h3>速度与音量</h3>
+              <details class="inspector-property-group audio-inspector-group" open>
+                <summary>速度与音量</summary>
+                <div class="inspectsection">
                 <div class="field">
                   <div class="fieldhead">
                     <span>播放速度</span><output id="speedOut">1.00×</output>
@@ -416,14 +429,14 @@
                 </div>
                 <div class="field">
                   <div class="fieldhead">
-                    <span>主音量</span><output id="volumeOut">100%</output>
+                    <span>主音量增益</span><output id="volumeOut">100%</output>
                   </div>
                   <input
                     class="range"
                     id="audioVolume"
                     type="range"
                     min="0"
-                    max="200"
+                    max="400"
                     value="100"
                   />
                 </div>
@@ -440,9 +453,11 @@
                     value="0"
                   />
                 </div>
-              </div>
-              <div class="inspectsection" id="clipAudioSection">
-                <h3>所选音频片段</h3>
+                </div>
+              </details>
+              <details class="inspector-property-group audio-inspector-group" id="clipAudioSection">
+                <summary>所选音频片段</summary>
+                <div class="inspectsection">
                 <p class="small" id="clipAudioHint">
                   选择一个主音频或音频素材片段后可单独调节。
                 </p>
@@ -450,7 +465,7 @@
                   <div class="fieldhead">
                     <span>片段音量</span><output id="clipVolumeOut">100%</output>
                   </div>
-                  <input class="range" id="clipVolume" type="range" min="0" max="200" value="100" />
+                  <input class="range" id="clipVolume" type="range" min="0" max="400" value="100" />
                 </div>
                 <div class="field">
                   <div class="fieldhead">
@@ -463,9 +478,11 @@
                   <label><span class="small">淡出（秒）</span><input class="input" id="clipFadeOut" type="number" min="0" max="10" step="0.1" value="0" /></label>
                 </div>
                 <div class="switch"><span>片段静音</span><input id="clipMute" type="checkbox" /></div>
-              </div>
-              <div class="inspectsection">
-                <h3>AI 语音母带与降噪</h3>
+                </div>
+              </details>
+              <details class="inspector-property-group audio-inspector-group">
+                <summary>降噪与语音净化</summary>
+                <div class="inspectsection">
                 <p class="small">固定使用 AI 人声降噪；只需要调节净化强度。</p>
                 <div class="field" hidden aria-hidden="true">
                   <select class="select" id="denoiseMode">
@@ -567,9 +584,11 @@
                   id="denoiseCompare"
                   controls
                 ></audio>
-              </div>
-              <div class="inspectsection" id="audioFxSection">
-                <h3>高级音频修复</h3>
+                </div>
+              </details>
+              <details class="inspector-property-group audio-inspector-group" id="audioFxSection">
+                <summary>高级音频修复</summary>
+                <div class="inspectsection">
                 <p class="small">片段 FX 先处理，音轨 FX 后处理；最多 6 个插槽。可旁路、排序、复制、重置和 A/B 试听，导出使用同一效果链。</p>
                 <div class="audio-fx-tabs">
                   <button class="btn" type="button" data-audio-fx-scope="clip">片段效果</button>
@@ -595,9 +614,11 @@
                   <button class="btn primary grow" id="applyAudioFxRack" type="button">应用音轨效果</button>
                 </div>
                 <div class="status" id="audioFxState">音轨效果在快速降噪之后处理；片段效果在音轨效果之前处理。</div>
-              </div>
-              <div class="inspectsection">
-                <h3>声音塑形</h3>
+                </div>
+              </details>
+              <details class="inspector-property-group audio-inspector-group">
+                <summary>声音塑形</summary>
+                <div class="inspectsection">
                 <div class="field">
                   <div class="fieldhead">
                     <span>低频</span><output id="bassOut">0 dB</output>
@@ -669,7 +690,8 @@
                     <option value="mix">左右混合为双声道</option>
                   </select>
                 </div>
-              </div>
+                </div>
+              </details>
             </div>
             <div class="sidepage" id="inspect-animation" hidden aria-hidden="true">
               <div class="inspectsection">

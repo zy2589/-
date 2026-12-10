@@ -1,5 +1,5 @@
-// Format explicit English scripture references after alignment, without changing
-// the recognition transcript or treating chapter/verse as one ordinary number.
+// Canonicalize explicit English scripture references without treating
+// chapter/verse as ordinary numbers or splitting one citation into review clips.
 const plainBooks = 'Genesis Exodus Leviticus Numbers Deuteronomy Joshua Judges Ruth Ezra Nehemiah Esther Job Psalms Proverbs Ecclesiastes Isaiah Jeremiah Lamentations Ezekiel Daniel Hosea Joel Amos Obadiah Jonah Micah Nahum Habakkuk Zephaniah Haggai Zechariah Malachi Matthew Mark Luke John Acts Romans Galatians Ephesians Philippians Colossians Titus Philemon Hebrews James Jude Revelation'.split(' ');
 const books = new Map(plainBooks.map(book => [book.toLowerCase(), book]));
 books.set('psalm', 'Psalms');
@@ -94,7 +94,7 @@ export function normalizeScriptureReferences(words = [], {rangeReference = ""} =
     if (words.slice(start,end+1).some(word => word.issueType || word.action === 'cut')) continue;
     const sourceWords=words.slice(start,end+1).flatMap(word=>word.sourceWords || [{...word}]);
     const display=`${prefix}${books.get(match[1].toLowerCase())} ${parsed.chapter}:${parsed.verse}${verseEnd===null?'':`–${verseEnd}`}${suffix}`;
-    replacements.push({start,end,word:{...words[start],display,text:display,
+    replacements.push({start,end,word:{...words[start],display,text:display,norm:display.normalize('NFKC').toLocaleLowerCase('en-US').replace(/\s+/g,' ').trim(),
       originalDisplay:display,expectedDisplay:display,referenceExpected:display,
       recognizedDisplay:sourceWords.map(word=>word.recognizedDisplay || word.originalDisplay || word.display || word.text || '').join(' '),
       autoNumericCorrected:false,end:words[end].end,

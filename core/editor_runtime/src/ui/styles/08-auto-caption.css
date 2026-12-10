@@ -2,7 +2,8 @@
 .align-buttons{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.align-buttons .btn{min-width:0;width:100%;padding-left:5px;padding-right:5px;white-space:nowrap}
 
 .auto-transcript-mismatch{grid-column:1 / -1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}.auto-transcript-mismatch span{flex:1 1 150px;overflow-wrap:anywhere}.auto-transcript-mismatch .btn{flex:0 0 auto;white-space:nowrap;padding:4px 8px;font-size:11px}
+.auto-transcript-confidence{grid-column:2;justify-self:start;border:1px solid #80612c;border-radius:5px;padding:4px 7px;background:#2b2418;color:#f0c778;cursor:pointer;text-align:left}.auto-transcript-confidence:hover{background:#3a2d18}
 
 .caption-mismatch-suggestion { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; padding:6px; border:1px solid #b88a37; border-radius:5px; color:#efc779; font-size:12px; overflow-wrap:anywhere; }
-.caption-mismatch-suggestion span { flex:1 1 120px; min-width:0; }
+.caption-mismatch-suggestion span { flex:1 1 120px; min-width:0; user-select:text; -webkit-user-select:text; cursor:text; }
 .caption-mismatch-suggestion button { white-space:normal; }

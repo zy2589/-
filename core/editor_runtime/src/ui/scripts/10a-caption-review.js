@@ -1,8 +1,104 @@
+function syncReviewCaptionTimesFromWords() {
+  let aligned = 0;
+  for (const review of state.reviewCaptions || []) {
+    if (review.type !== 'mismatch') continue;
+    const issueId = String(review.issueId || review.id || '');
+    if (!issueId) continue;
+    let entries = (state.captions || []).filter(caption =>
+      (!review.captionTrackId || (caption.trackId || 'caption') === review.captionTrackId) &&
+      (!review.sourceMediaId || !caption.sourceMediaId || caption.sourceMediaId === review.sourceMediaId))
+      .flatMap(caption => (caption.words || []).map(word => ({caption,word})))
+      .filter(entry => String(entry.word.issueId || '') === issueId && !entry.word.reviewDismissed && !entry.word.userKept);
+    if (!entries.length) continue;
+    const sameOwner = entries.filter(entry => entry.caption.ownerClipId === review.ownerClipId);
+    if (sameOwner.length) entries = sameOwner;
+    if (Number.isFinite(Number(review.sourceStart)) && Number.isFinite(Number(review.sourceEnd)) &&
+        Number(review.sourceEnd) > Number(review.sourceStart)) {
+      const sourceMatches = entries.filter(({word}) => Number.isFinite(Number(word.sourceStart)) &&
+        Number.isFinite(Number(word.sourceEnd)) &&
+        Math.min(Number(word.sourceEnd),Number(review.sourceEnd)) -
+          Math.max(Number(word.sourceStart),Number(review.sourceStart)) > .001);
+      if (sourceMatches.length) entries = sourceMatches;
+    }
+    const owners = new Set(entries.map(entry => entry.caption.ownerClipId || ''));
+    if (owners.size > 1) continue;
+    entries.sort((a,b)=>Number(a.word.start)-Number(b.word.start));
+    const first = entries[0], last = entries.at(-1);
+    const oldStart = Number(review.start), oldEnd = Number(review.end);
+    review.start = Number(first.word.start);
+    review.end = Number(last.word.end);
+    review.words = entries.map(({word})=>({...word}));
+    review.spokenText = entries.map(({word})=>word.recognizedDisplay || word.originalDisplay || word.display || '').join(' ').trim();
+    review.text = review.spokenText;
+    if (owners.size === 1 && first.caption.ownerClipId) {
+      review.ownerClipId = first.caption.ownerClipId;
+      review.ownerClipType = first.caption.ownerClipType || review.ownerClipType;
+    }
+    const sourceWords = entries.map(({word})=>word).filter(word=>
+      Number.isFinite(Number(word.sourceStart)) && Number.isFinite(Number(word.sourceEnd)));
+    if (sourceWords.length) {
+      review.sourceStart = Math.min(...sourceWords.map(word=>Number(word.sourceStart)));
+      review.sourceEnd = Math.max(...sourceWords.map(word=>Number(word.sourceEnd)));
+    }
+    if (Math.abs(oldStart-review.start)>.002 || Math.abs(oldEnd-review.end)>.002) aligned += 1;
+  }
+  if (aligned) console.warn('[caption-review] aligned stale mismatch timecodes to linked caption words', {count:aligned});
+}
+
+function deduplicateReviewCaptionMarkers() {
+  const keyText = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const round = value => Number.isFinite(Number(value)) ? Number(value).toFixed(3) : '';
+  const seen = new Map(), aliases = new Map(), unique = [];
+  let removed = 0;
+  for (const review of state.reviewCaptions || []) {
+    const sourceRange = Number.isFinite(Number(review.sourceStart)) && Number.isFinite(Number(review.sourceEnd)) &&
+      Number(review.sourceEnd) > Number(review.sourceStart)
+      ? `src:${round(review.sourceStart)}:${round(review.sourceEnd)}`
+      : `owner:${review.ownerClipId || ''}`;
+    const key = [review.type || '',review.captionTrackId || '',review.sourceMediaId || '',sourceRange,
+      round(review.start),round(review.end),keyText(review.spokenText || review.text),keyText(review.expectedText)].join('|');
+    const existing = seen.get(key);
+    if (!existing) { seen.set(key,review); unique.push(review); continue; }
+    removed += 1;
+    const keepIssueId = String(existing.issueId || existing.id || '');
+    for (const oldId of [review.issueId,review.id].filter(Boolean))
+      if (String(oldId) !== keepIssueId) aliases.set(String(oldId),keepIssueId);
+    const words = new Map([...(existing.words || []),...(review.words || [])].map(word=>[
+      [round(word.start),round(word.end),word.sourceStart == null ? '' : round(word.sourceStart),word.display || word.text || ''].join('|'),word,
+    ]));
+    if (words.size) existing.words = [...words.values()].sort((a,b)=>Number(a.start)-Number(b.start));
+    existing.start = Math.min(Number(existing.start || 0),Number(review.start || 0));
+    existing.end = Math.max(Number(existing.end || 0),Number(review.end || 0));
+    if (!existing.spokenText && review.spokenText) existing.spokenText = review.spokenText;
+    if (!existing.expectedText && review.expectedText) existing.expectedText = review.expectedText;
+  }
+  state.reviewCaptions = unique;
+  if (aliases.size) for (const caption of state.captions || []) for (const word of caption.words || []) {
+    const canonical = aliases.get(String(word.issueId || ''));
+    if (canonical) word.issueId = canonical;
+  }
+  for (const field of ['issues','matchIssues']) {
+    const seenIssues = new Set();
+    state[field] = (state[field] || []).map(issue => {
+      const canonical = aliases.get(String(issue.issueId || issue.id || ''));
+      return canonical ? {...issue,id:canonical,issueId:canonical} : issue;
+    }).filter(issue => {
+      const id = String(issue.issueId || issue.id || '');
+      if (!id) return true;
+      if (seenIssues.has(id)) return false;
+      seenIssues.add(id);
+      return true;
+    });
+  }
+  if (removed) console.warn('[caption-review] removed duplicate review markers', {count:removed,aliases:aliases.size});
+}
+
 // Keep every unresolved lexical difference visible on the review track,
 // including older projects whose CC words did not have review clips.
 function syncCaptionCorrectionReviews() {
   state.reviewCaptions ||= [];
   state.issues ||= [];
+  syncReviewCaptionTimesFromWords();
   normalizeCaptionPhraseReviews();
   const resolved = new Set(correctExpandedCaptionWords(state.captions));
   const cosmetic = new Set();
@@ -67,7 +163,7 @@ function syncCaptionCorrectionReviews() {
   for (const caption of state.captions || []) {
     for (const word of caption.words || []) {
       if (cosmetic.has(word.issueId)) { if(word.acronymReviewId)word.reviewDismissed=true; word.issueId = ''; word.issueType = ''; word.action = ''; }
-      if (word.meaningReview?.meaningImpact === 'same' || word.autoMildCorrected || word.autoContractionCorrected || word.autoNumericCorrected || word.reviewDismissed || word.userKept || word.matchType === 'edited' || word.issueType === 'edited-timing') continue;
+      if (word.semanticVariant || word.meaningReview?.meaningImpact === 'same' || word.autoMildCorrected || word.autoContractionCorrected || word.autoNumericCorrected || word.reviewDismissed || word.userKept || word.matchType === 'edited' || word.issueType === 'edited-timing') continue;
       const recognized = word.recognizedDisplay || word.originalDisplay || word.display || '';
       const expected = word.referenceExpected || word.expectedDisplay || '';
       const addition = ['addition','extra'].includes(word.issueType) || word.matchType === 'spoken_addition';
@@ -104,6 +200,9 @@ function syncCaptionCorrectionReviews() {
     }
   }
   normalizeCaptionPhraseReviews();
+  syncReviewCaptionTimesFromWords();
+  deduplicateReviewCaptionMarkers();
+  if (typeof syncReviewIssueTimes === 'function') syncReviewIssueTimes();
   for(const record of state.captionRecoveryArchive || [])for(const word of [...(record.caption?.words || []),...(record.word?[record.word]:[])])if(resolved.has(word.issueId)){word.issueId='';word.issueType='';word.action='';word.reviewDismissed=true;}
   if(reviewDetailsDialog?.open && !state.reviewCaptions.some(r=>r.id===reviewDetailsDialog.reviewId))reviewDetailsDialog.close();
 }
@@ -241,13 +340,28 @@ function showReviewDetails(id) {
     element.className = 'btn small'; element.textContent = label;
     element.onclick = action; actions.appendChild(element);
   };
+  if (review.type === 'repeat-detected') {
+    button('试听前一处', () => { void auditionTimeRange(review.start, review.end); });
+    button('试听后一处', () => { void auditionTimeRange(review.matchStart, review.matchEnd); });
+    button('忽略此标记', () => {
+      reviewDetailsDialog.close();
+      snapshot();
+      state.reviewCaptions = state.reviewCaptions.filter(item => item.id !== review.id);
+      renderAll();
+      queueAutosave();
+    });
+    button('关闭', () => reviewDetailsDialog.close());
+    reviewDetailsDialog.append(heading, detail, actions);
+    if (!reviewDetailsDialog.open) reviewDetailsDialog.showModal();
+    return;
+  }
   const ordered=state.reviewCaptions.filter(r=>['mismatch','repeat','missing'].includes(r.type)).sort((a,b)=>a.start-b.start);
   const position=ordered.findIndex(r=>r.id===review.id);
   if(position>0)button('上一处',()=>showReviewDetails(ordered[position-1].id));
   if(position>=0 && position<ordered.length-1)button('下一处',()=>showReviewDetails(ordered[position+1].id));
   button('试听', () => { reviewDetailsDialog.close(); auditionReviewSegment(review.id); });
-  if (review.type === 'mismatch') button('使用正确文案', () => { if(replaceReviewCaption(review.id,'expected')) reviewDetailsDialog.close(); });
-  if (review.type !== 'missing' && review.action !== 'missing')
+  if (review.type === 'mismatch') button('选择字幕版本', () => { reviewDetailsDialog.close(); void chooseMismatchVersion(review.id); });
+  else if (review.type !== 'missing' && review.action !== 'missing')
     button('使用识别文案', () => { if(replaceReviewCaption(review.id,'spoken')) reviewDetailsDialog.close(); });
   button('忽略提示', () => { reviewDetailsDialog.close(); snapshot(); dismissReviewHints([review.id]); });
   button('关闭', () => reviewDetailsDialog.close());

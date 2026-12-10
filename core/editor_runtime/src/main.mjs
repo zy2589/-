@@ -73,9 +73,11 @@ import {
   modelDownloadStatus,
   modelStatus,
   saveDeepgramApiKey,
+  saveAssemblyAIApiKey,
   saveGroqApiKey,
   saveSpeechSettings,
   clearDeepgramApiKey,
+  clearAssemblyAIApiKey,
   scriptAnalysisStatus,
   autoCaptionAnalysisStatus,
   reviewScriptIssues,
@@ -86,6 +88,7 @@ import {
 } from "./whisper.mjs";
 import {
   checkAntigravityStatus,
+  getAntigravityLoginStatus,
   clearGeminiKey,
   clearVertexSecrets,
   installAntigravityCli,
@@ -157,6 +160,7 @@ let dropIntent = { target: "media", time: 0, updatedAt: 0 };
 const uploadSecret = crypto.randomUUID();
 const sessionToken = process.env.CLIPASSIST_SESSION_TOKEN || crypto.randomBytes(32).toString('hex');
 const rasterDirectories = new Map();
+const autoExportPathReservations = new Map();
 const mediaAnalysisJobs = new Map();
 const mediaAnalysisKeys = new Map();
 const mediaAnalysisQueue = [];
@@ -187,6 +191,11 @@ function uploadDirectory() {
   const directory = path.join(supportRoot(), "uploads");
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   return directory;
+}
+
+function releaseAutoExportPath(filePath) {
+  if (!filePath) return false;
+  return autoExportPathReservations.delete(path.resolve(String(filePath)).toLocaleLowerCase());
 }
 
 function safe(action) {
@@ -1084,7 +1093,7 @@ async function smartFinishAnalyze(input = {}) {
     maxWords: 10,
     maxChars: 34,
     maxLines: captionMatchLineLimit(input.captionLines),
-    naturalPunctuation: input.naturalPunctuation,
+    naturalPunctuation: !!input.naturalPunctuation && !!aligned.aiPunctuationApplied,
   })
     .filter((caption) => caption.start < captionEndLimit)
     .map((caption) => ({
@@ -1092,6 +1101,9 @@ async function smartFinishAnalyze(input = {}) {
       end: Math.min(captionEndLimit, Math.max(caption.start + Math.min(0.18, Math.max(0.04, captionEndLimit - caption.start)), caption.end)),
     }))
     .filter((caption) => caption.end > caption.start + 0.02);
+  if (input.naturalPunctuation && !aligned.aiPunctuationApplied) {
+    for (const caption of captions) caption.semanticCaptionFallback = true;
+  }
 
   const counts = (aligned.issues || []).reduce((acc, issue) => {
     const type = String(issue.type || "unknown");
@@ -1584,7 +1596,9 @@ nativeMethods = {
     return deleteProject(id, {updatedAt: options.updatedAt, permanent: options.permanent === true});
   }),
   releaseProjectAssets: safe((id) => releaseProjectAssets(id)),
-  resetProject: safe((id) => resetProject(id)),
+  resetProject: safe((input) => typeof input === "string"
+    ? resetProject(input)
+    : resetProject(input?.projectId, {preserveScript: input?.preserveScript === true})),
   clearProjectCache: safe((id) => clearProjectCache(id)),
   loadProject: safe((id) => loadProjectForUi(id)),
   listProjectHistory: safe((id) => listProjectHistory(id)),
@@ -1865,6 +1879,48 @@ nativeMethods = {
       throw new Error(`无法打开保存位置窗口，请重试：${error?.message || '系统保存框未返回结果'}`);
     }
   }),
+  autoExportPath: safe((defaultName, sourceFilePath = '') => {
+    const requestedName = defaultName || '剪辑助手导出.mp4';
+    const extension = path.extname(requestedName) || '.mp4';
+    const requestedBase = path.basename(requestedName, extension);
+    const editedBase = /-Edited$/i.test(requestedBase) ? requestedBase : `${requestedBase}-Edited`;
+    const safeBase = editedBase
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+      .replace(/[. ]+$/g, '') || '剪辑助手导出';
+    const prefs = exportPreferencesStore(supportRoot());
+    const saved = prefs.load();
+    const sourceDirectory = typeof sourceFilePath === 'string' && sourceFilePath ? path.dirname(sourceFilePath) : '';
+    const sourceFolder = sourceDirectory && fs.existsSync(sourceDirectory) && fs.statSync(sourceDirectory).isDirectory()
+      ? sourceDirectory
+      : '';
+    const savedFolder = saved.directory && fs.existsSync(saved.directory) && fs.statSync(saved.directory).isDirectory()
+      ? saved.directory
+      : '';
+    const directory = sourceFolder || savedFolder;
+    if (!directory) throw new Error('找不到默认导出文件夹；请先使用“导出视频”选择一次保存位置。');
+    const sourcePath = sourceFilePath ? path.resolve(sourceFilePath).toLocaleLowerCase() : '';
+    const now = Date.now();
+    for (const [reservedPath, expiresAt] of autoExportPathReservations) {
+      if (expiresAt <= now) autoExportPathReservations.delete(reservedPath);
+    }
+    let suffix = 1;
+    let outputPath = '';
+    let outputKey = '';
+    do {
+      const suffixText = suffix === 1 ? '' : ` (${suffix})`;
+      outputPath = path.join(directory, `${safeBase}${suffixText}${extension}`);
+      outputKey = path.resolve(outputPath).toLocaleLowerCase();
+      suffix += 1;
+    } while (
+      fs.existsSync(outputPath) ||
+      autoExportPathReservations.has(outputKey) ||
+      (sourcePath && path.resolve(outputPath).toLocaleLowerCase() === sourcePath)
+    );
+    autoExportPathReservations.set(outputKey, now + 12 * 60 * 60 * 1000);
+    prefs.save({ directory });
+    return outputPath;
+  }),
+  releaseAutoExportPath: safe((filePath) => releaseAutoExportPath(filePath)),
   chooseResolveExport: safe((defaultName) =>
     chooseOutput(defaultName || "剪辑助手-达芬奇.fcpxml", "fcpxml"),
   ),
@@ -1878,7 +1934,13 @@ nativeMethods = {
     return logPath;
   }),
   sendToResolve: safe((input) => sendToResolve(input || {})),
-  startExport: safe((config) => startExport(config)),
+  startExport: safe((config) => {
+    try { return startExport(config); }
+    catch (error) {
+      releaseAutoExportPath(config?.outputPath);
+      throw error;
+    }
+  }),
   exportHardware: safe(() => detectExportHardware()),
   refreshExportHardware: safe(() => {
     resetExportHardwareProbe();
@@ -1894,6 +1956,8 @@ nativeMethods = {
   clearGroqApiKey: safe(() => clearGroqApiKey()),
   saveDeepgramApiKey: safe((key) => saveDeepgramApiKey(key)),
   clearDeepgramApiKey: safe(() => clearDeepgramApiKey()),
+  saveAssemblyAIApiKey: safe((key) => saveAssemblyAIApiKey(key)),
+  clearAssemblyAIApiKey: safe(() => clearAssemblyAIApiKey()),
   startModelDownload: safe((input) => startModelDownload(input || {})),
   waveformDetail: safe(async (input) => {
     const inputPath = String(input?.inputPath || "");
@@ -1910,13 +1974,13 @@ nativeMethods = {
   regroupCaptions: safe((input) =>
     regroupProjectCaptions(input?.captions || [], {
       captionLines: input?.captionLines ?? 1,
-    naturalPunctuation: !!input?.naturalPunctuation,
       boxWidth: input?.boxWidth,
       canvasWidth: input?.canvasWidth || input?.width,
       scale: input?.scale,
       style: input?.style || input?.captionStyle,
       lineChars: input?.lineChars,
       maxChars: input?.maxChars,
+      maxWords: input?.maxWords,
       naturalPunctuation: !!input?.naturalPunctuation,
     }),
   ),
@@ -1944,6 +2008,7 @@ nativeMethods = {
     });
   }),
   checkAntigravityStatus: safe(() => checkAntigravityStatus()),
+  getAntigravityLoginStatus: safe(() => getAntigravityLoginStatus()),
   installAntigravityCli: safe(() => installAntigravityCli()),
   openAntigravityLogin: safe((input = {}) => openAntigravityLogin(input || {})),
   submitAntigravityAuthorizationCode: safe((input) => submitAntigravityAuthorizationCode(input || {})),

@@ -53,23 +53,64 @@ foreach ($PlaybackMode in @('normal-audio', 'normal-muted', 'freeze-resume', 'fr
 foreach ($AntigravityAuthFeature in @(
     'id="antigravityAuthCode"',
     'id="submitAntigravityCode"',
-    'submitAntigravityAuthorizationCode'
+    'submitAntigravityAuthorizationCode',
+    'getAntigravityLoginStatus',
+    '批量按识别文案替换',
+    '批量按正确文案替换'
 )) {
     if (!$UiHtml.Contains($AntigravityAuthFeature)) {
         throw "安装包缺少 Antigravity 授权码输入功能，未更改当前安装：$AntigravityAuthFeature"
     }
 }
+foreach ($CaptionWorkflowFeature in @(
+    'id="matchAllOpenProjects"',
+    '一键匹配',
+    'id="naturalCaptionPunctuation" checked',
+    '识别字幕按语义分段',
+    'spoken_variant',
+    'Opus 风格灵感',
+    'Opus 灵感 · 粉彩泡泡',
+    'Opus · White Outline',
+    'font-size: 13.2px !important',
+    'data-hide-builtin-preset',
+    '恢复已删除预设',
+    'clipassistant_hidden_builtin_caption_presets'
+)) {
+    if (!$UiHtml.Contains($CaptionWorkflowFeature)) {
+        throw "安装包缺少字幕识别与匹配功能，未更改当前安装：$CaptionWorkflowFeature"
+    }
+}
+foreach ($OpenProjectExportFeature in @(
+    'id="exportAllOpenProjects"',
+    '一键导出',
+    'autoExportPath',
+    '$(''exportResolution'').value = ''current''',
+    'monitorOpenProjectBackgroundExport',
+    'openProjectBackgroundExportJobs'
+)) {
+    if (!$UiHtml.Contains($OpenProjectExportFeature)) {
+        throw "安装包缺少多工程后台并行导出功能，未更改当前安装：$OpenProjectExportFeature"
+    }
+}
+if ($UiHtml.Contains('id="detectRepeatedReading"')) {
+    throw '安装包仍包含已移除的重复朗读检测入口，未更改当前安装。'
+}
 $AiSettingsPath = Join-Path $EditorRuntime 'src\ai-settings.mjs'
 $AiSettingsText = [IO.File]::ReadAllText($AiSettingsPath)
-foreach ($AntigravityRuntimeFeature in @('node-pty', 'Select login method:', 'terminal.write(`${code}\r`)')) {
+foreach ($AntigravityRuntimeFeature in @('node-pty', 'hasGoogleOAuthLoginChoice', 'getAntigravityLoginStatus', 'terminal.write(`${code}\r`)')) {
     if (!$AiSettingsText.Contains($AntigravityRuntimeFeature)) {
         throw "安装包缺少 Antigravity 终端登录功能，未更改当前安装：$AntigravityRuntimeFeature"
     }
 }
 foreach ($TrackLabelFeature in @(
     'function setTrackLabelDensity',
+    'function fitTimelineTrackHeights',
+    'observeTimelineFitContainers',
     '.tracklabel.track-compact',
     '.tracklabel.track-roomy',
+    'overflow-y: hidden !important',
+    'label.style.height = `${rowHeight}px`;',
+    'row.style.height = `${rowHeight}px`;',
     'setTrackLabelDensity(trackHeightDrag.label, height)'
 )) {
     if (!$UiHtml.Contains($TrackLabelFeature)) {

@@ -13,5 +13,33 @@ async function restoreAllExportPreferences(){
  updateExportSummary();
 }
 for(const id of [...exportPreferenceFields,'exportUseGpu','exportUseCpu'])for(const name of ['input','change'])$(id)?.addEventListener(name,()=>{if($('exportSpeedValue').disabled||$('exportSpeedValue').checkValidity())persistAllExportPreferences();});
-$('ccProofread').addEventListener('change',()=>nativeCall('saveExportPreferences',{ccProofread:$('ccProofread').checked}).catch(e=>toast(e.message)));
-nativeCall('loadExportPreferences').then(value=>{if(typeof value.ccProofread==='boolean')$('ccProofread').checked=value.ccProofread;}).catch(()=>{});
+window.__captionWorkflowPreferences = { ccProofread: true, naturalCaptionPunctuation: true };
+window.__captionWorkflowPreferencesReady = nativeCall('loadExportPreferences').then(value=>{
+ const migrateCaptionPreferences=String(value?.captionWorkflowPreferencesVersion||'')!=='1';
+ const preferences={
+  ccProofread:!migrateCaptionPreferences&&typeof value?.ccProofread==='boolean'?value.ccProofread:true,
+  naturalCaptionPunctuation:!migrateCaptionPreferences&&typeof value?.naturalCaptionPunctuation==='boolean'?value.naturalCaptionPunctuation:true,
+ };
+ if(migrateCaptionPreferences)nativeCall('saveExportPreferences',{...preferences,captionWorkflowPreferencesVersion:'1'}).catch(()=>{});
+ window.__captionWorkflowPreferences=preferences;
+ $('ccProofread').checked=preferences.ccProofread;
+ const natural=$('naturalCaptionPunctuation');
+ if(natural){natural.checked=preferences.naturalCaptionPunctuation;state.naturalCaptionPunctuation=preferences.naturalCaptionPunctuation;}
+ return preferences;
+}).catch(()=>{
+ const preferences={ccProofread:true,naturalCaptionPunctuation:true};
+ window.__captionWorkflowPreferences=preferences;
+ $('ccProofread').checked=true;
+ const natural=$('naturalCaptionPunctuation');
+ if(natural){natural.checked=true;state.naturalCaptionPunctuation=true;}
+ return preferences;
+});
+let captionWorkflowPreferenceQueue=Promise.resolve();
+function persistCaptionWorkflowPreference(key,value){
+ window.__captionWorkflowPreferences={...(window.__captionWorkflowPreferences||{}),[key]:!!value};
+ captionWorkflowPreferenceQueue=captionWorkflowPreferenceQueue.catch(()=>{}).then(()=>nativeCall('saveExportPreferences',{[key]:!!value,captionWorkflowPreferencesVersion:'1'}));
+ captionWorkflowPreferenceQueue.catch(error=>toast(`识别偏好保存失败：${error.message||error}`));
+ return captionWorkflowPreferenceQueue;
+}
+$('ccProofread').addEventListener('change',()=>persistCaptionWorkflowPreference('ccProofread',$('ccProofread').checked));
+$('naturalCaptionPunctuation')?.addEventListener('change',()=>persistCaptionWorkflowPreference('naturalCaptionPunctuation',$('naturalCaptionPunctuation').checked));

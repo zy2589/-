@@ -27,7 +27,8 @@ export async function refineSentenceTimings(segments, {duration, transcribe}) {
         words[i].start>=Number(segment.start)-.25 && words[i+tokens.length-1].end<=Number(segment.end)+.25){hit=i;break;}
     }
     if(hit<0){result.push({...segment,timingReliable:'sentence'});continue;}
-    result.push(...words.slice(hit,hit+tokens.length).map((w,i)=>({...segment,text:tokens[i].display,start:w.start,end:w.end,timingReliable:true})));
+    result.push(...words.slice(hit,hit+tokens.length).map((w,i)=>({...segment,text:tokens[i].display,start:w.start,end:w.end,
+      ...(w.confidence != null && Number.isFinite(Number(w.confidence)) ? {confidence:Number(w.confidence)} : {}),timingReliable:true})));
   }
   return result;
 }
