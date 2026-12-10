@@ -2,18 +2,18 @@
 
 Windows x64 与 macOS Apple Silicon 桌面剪辑助手，用于视频下载与降噪、字幕听写和校对、多轨时间线剪辑、讲解标题卡片及视频抠图。
 
-**当前版本：** [剪辑助手 v20261211-080344（2026-12-11）](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-080344) · [下载 Windows/macOS 版本](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-080344) · [文字版安全审核报告](docs/security/reports/security-audit-20261211-080344.md) · [版本说明](docs/releases/剪辑助手-20261211-080344-版本说明.md)
+**当前版本：** [剪辑助手 v20261211-082936（2026-12-11）](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-082936) · [下载 Windows/macOS 版本](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-082936) · [文字版安全审核报告](docs/security/reports/security-audit-20261211-082936.md) · [版本说明](docs/releases/剪辑助手-20261211-082936-版本说明.md)
 
-本版源码快照为 [v20261211-080344 tag](https://github.com/zy2589/Jianjizhushou/tree/v20261211-080344)。Windows/macOS Apple Silicon 安装包由仓库内 GitHub Actions 分别构建；完成状态、校验值与平台限制见下文。
+本版源码快照为 [v20261211-082936 tag](https://github.com/zy2589/Jianjizhushou/tree/v20261211-082936)。Windows/macOS Apple Silicon 安装包由仓库内 GitHub Actions 分别构建；完成状态、校验值与平台限制见下文。
 
 ## 下载
 
 | 平台 | 下载包 | SHA-256 | 校验文件 |
 |---|---|---|---|
-| Windows x64 安装包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-installer-20261211-080344.zip) | `9CD5F0C1E19BEDF9063AAA7841EFE34624B69ADC526F06FE33F09037ED1FA5AF` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-installer-20261211-080344.zip.sha256) |
-| Windows x64 便携包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-portable-20261211-080344.zip) | `56CB03E8D42B1B31CC4D4E89CEA4366B38AECC957A7892C71B09BCBEF6069976` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-portable-20261211-080344.zip.sha256) |
-| macOS Apple Silicon | [DMG](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-macos-20261211-080344.dmg) | `31593DC80C179DE358007D7A91B353F7C778F57C81BCD0A2123083A841B4E2EC` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-macos-20261211-080344.dmg.sha256) |
-| macOS Apple Silicon | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-macos-20261211-080344.zip) | `AC7632C1469497072C73C378EEDC0AA9778C11EF1ECBB6672A17F25B6263615D` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-080344/ClipAssistant-macos-20261211-080344.zip.sha256) |
+| Windows x64 安装包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-installer-20261211-082936.zip) | `C663F2363CEE6320D29DC663DF1F0CB325A07572E1F1B7A8AE2AC76B82673F74` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-installer-20261211-082936.zip.sha256) |
+| Windows x64 便携包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-portable-20261211-082936.zip) | `A42E80B9B918AB6AD665859ECD592840CD64E1B8549A70590E2C8DA72CB4DBD4` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-portable-20261211-082936.zip.sha256) |
+| macOS Apple Silicon | [DMG](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.dmg) | `49D48C70D0EF942D8326B3E08A8E31958493303AD8AB813E16F342D21DD1C225` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.dmg.sha256) |
+| macOS Apple Silicon | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.zip) | `42F79D9ACCBDC9FF31EF097AEE06FA5BEF59A87180C1D1D8CF0E0BE7DCB9B8A0` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.zip.sha256) |
 
 SHA-256 可用于确认下载文件与发布文件一致。macOS 可把包和对应 `.sha256` 下载到同一目录后运行 `shasum -a 256 -c 文件名.sha256`；Windows PowerShell 可用 `(Get-FileHash .\文件名.zip -Algorithm SHA256).Hash` 与表中值比较。校验文件仅引用包文件名，不依赖构建机器路径。Windows 安装包和便携包任选其一；便携包需要完整解压后运行，不能只取出 EXE。
 
@@ -24,7 +24,7 @@ SHA-256 可用于确认下载文件与发布文件一致。macOS 可把包和对
 - 下载区提供 12 行批量任务，可粘贴视频链接并填写人名、号码/文案、视频名称、正确文案和语言；可以选择是否同步新建剪辑工程。
 - 支持全局和逐行设置 DeepFilterNet 降噪强度，**默认值为 0**。未选择降噪时保留原音；处理降噪时只处理音频并复制原视频流。降噪失败会保留可用的视频版本，并可重试。
 - 支持引流图片模板、配色和标题行数设置；悬停视频名称可预览标题，手动调整换行和样式后即时查看。
-- 下载表格中的自动识别号码会沿用首个手动号码的格式；仅调整分隔符，保留识别出的号码数字。
+- 自动识别号码的显示会沿用首个手动号码的格式；生成结果只采用本行手动填写的号码，未手动填写时保持无号码。
 
 ### 字幕与文字校对
 
@@ -81,7 +81,7 @@ macOS 构建要求 Apple Silicon 和 Python 3.14.10。可在 macOS 上运行 `sc
 
 ## 安全与使用范围
 
-[本版文字审核报告](docs/security/reports/security-audit-20261211-080344.md)记录了当前源码、依赖、WebView 与本地服务、文件和归档路径、子进程、凭据、构建工作流及两平台发布工件的审核范围、发现和限制；它不是第三方安全认证。
+[本版文字审核报告](docs/security/reports/security-audit-20261211-082936.md)记录了当前源码、依赖、WebView 与本地服务、文件和归档路径、子进程、凭据、构建工作流及两平台发布工件的审核范围、发现和限制；它不是第三方安全认证。
 
 本软件和仓库仅供作者本人及朋友个人使用；未经作者许可，不得转售、公开传播或用于商业用途。第三方依赖、模型和素材遵循各自许可证。
 
