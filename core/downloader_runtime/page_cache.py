@@ -477,18 +477,25 @@ def page_footer(page):
     return text, phones[0]
 
 
-def page_design(pages, number, theme='白天', layout='自动', style=None, phone_override=''):
+def page_design(pages, number, theme='白天', layout='自动', style=None, phone_override=None):
     if not str(number).isdigit() or int(number) not in pages:
         raise ValueError('页码不存在，请在页面资料里查看可用编号')
     footer, phone = page_footer(pages[int(number)])
-    if phone_override.strip():
-        replacement = format_phone(phone_override.strip())
-        if not re.fullmatch(r'\+\s*\d[\d ()\-]{6,}\d', replacement):
-            raise ValueError('号码请包含国家区号，例如 +1(989)912-3890')
-        if not phone:
-            raise ValueError('这一页没有可替换的联系电话，请先在页面资料里添加号码')
-        footer = footer.replace(phone, replacement, 1)
-        phone = replacement
+    if phone_override is not None:
+        requested_phone = str(phone_override).strip()
+        if requested_phone:
+            replacement = format_phone(requested_phone)
+            if not re.fullmatch(r'\+\s*\d[\d ()\-]{6,}\d', replacement):
+                raise ValueError('号码请包含国家区号，例如 +1(989)912-3890')
+            if not phone:
+                raise ValueError('这一页没有可替换的联系电话，请先在页面资料里添加号码')
+            footer = footer.replace(phone, replacement, 1)
+            phone = replacement
+        elif phone:
+            footer = footer.replace(phone, '', 1)
+            footer = re.sub(r'[ \t]+(?=\n)|(?<=\n)[ \t]+', '', footer)
+            footer = re.sub(r'\n{2,}', '\n', footer).strip()
+            phone = ''
     # Isolate CTA without changing its case or any other source wording.
     footer = re.sub(r'\s*(LINK IN MY BIO)', r'\n\1', footer)
     design = {'footer': footer, 'phone': phone, 'theme': theme, 'layout': layout,

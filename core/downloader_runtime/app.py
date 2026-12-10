@@ -2026,7 +2026,7 @@ class App:
             if number is not None:
                 try:
                     design=page_design(pages,number,theme,layout,read_style(self.cache_path),
-                                       phone_override=self.phone_vars[index].get())
+                                       phone_override=self.supplied_phone(index))
                 except ValueError:
                     design=page_design(pages,number,theme,layout,read_style(self.cache_path))
         if design is None:
@@ -3119,7 +3119,7 @@ class App:
                         config_path=Path(self.settings_path).parent/'graphic-template-1.json'
                         try:old_phone=json.loads(config_path.read_text(encoding='utf-8')).get('phone','+1(240)726-0061')
                         except (OSError,ValueError,TypeError):old_phone='+1(240)726-0061'
-                    formatted = format_phone_like(old_phone, supplied) if supplied else format_phone_like(old_phone,old_phone)
+                    formatted = format_phone_like(old_phone, supplied) if supplied else ''
                     if supplied and not formatted:
                         raise ValueError('号码无法识别，请检查号码，必要时补上国家区号。')
                     templates[index] = page_design(cached_pages, source_number, template_theme, self.layout.get(),
