@@ -219,6 +219,7 @@ def main():
         def get(self):return self.value
         def set(self, value):self.value=value
     phone_cell = SimpleNamespace(phone_vars=[PhoneVariable(phone_us)], auto_phone_values=['+1(202)555-0123'])
+    phone_cell._apply_manual_phone_format_to_detected = lambda: None
     App.format_phone_cell(phone_cell, 0)
     if phone_cell.phone_vars[0].get() != '+1(202)555-0147':
         raise RuntimeError('号码清洗预检失败：输入框失焦后没有自动提取并格式化电话号码。')
