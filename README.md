@@ -2,20 +2,20 @@
 
 Windows x64 与 macOS Apple Silicon 桌面剪辑助手，用于视频下载与降噪、字幕听写和校对、多轨时间线剪辑、讲解标题卡片及视频抠图。
 
-**当前版本：** [v20261208-103250（2026-12-08）](https://github.com/zy2589/-/releases/tag/v20261208-103250) · [下载 Windows/macOS 版本](https://github.com/zy2589/-/releases/tag/v20261208-103250) · [文字版安全审核报告](docs/security/reports/security-audit-20261208-111200.md) · [版本说明](docs/releases/剪辑助手-20261208-103250-版本说明.md)
+**当前版本：** [剪辑助手 v20261211-001606（2026-12-10）](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-001606) · [下载 Windows/macOS 版本](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-001606) · [文字版安全审核报告](docs/security/reports/security-audit-20261211-001606.md) · [版本说明](docs/releases/剪辑助手-20261211-001606-版本说明.md)
 
-本版源码快照为 [v20261208-103250 tag](https://github.com/zy2589/-/tree/v20261208-103250)。Windows/macOS Apple Silicon 自动构建均通过；首次使用和平台限制见下文。
+本版源码快照为 [v20261211-001606 tag](https://github.com/zy2589/Jianjizhushou/tree/v20261211-001606)。Windows/macOS Apple Silicon 安装包由仓库内 GitHub Actions 分别构建；完成状态、校验值与平台限制见下文。
 
 ## 下载
 
 | 平台 | 下载包 | SHA-256 | 校验文件 |
 |---|---|---|---|
-| Windows x64 安装包 | [ZIP](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-installer-20261208-103250.zip) | `5EEB1F2EC4E1FC4AD1BCAD4BFEE8D7B0718B6EC7C489D45DEAD28FCB6B7D2710` | [`.sha256`](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-installer-20261208-103250.zip.sha256) |
-| Windows x64 便携包 | [ZIP](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-portable-20261208-103250.zip) | `3BC23135C9F9D1117173B63BD306CB18BD9B645056C9FBF33C6386A9A76C8C8F` | [`.sha256`](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-portable-20261208-103250.zip.sha256) |
-| macOS Apple Silicon | [DMG](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-macos-20261208-103250.dmg) | `D44392B629D3AF614C4232AD3361F6EF4529235DF793DEDA23E074EE32F7AC60` | [`.sha256`](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-macos-20261208-103250.dmg.sha256) |
-| macOS Apple Silicon | [ZIP](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-macos-20261208-103250.zip) | `FAD1004307B42DB231E6DD130590DA8FA0DF94B8DE8E7F680EAAD9E26A813615` | [`.sha256`](https://github.com/zy2589/-/releases/download/v20261208-103250/ClipAssistant-macos-20261208-103250.zip.sha256) |
+| Windows x64 安装包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-installer-20261211-001606.zip) | `3B621E6B8E1D491A04CD80859D435ED4434A29555A542AE29964FE8E477A916F` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-installer-20261211-001606.zip.sha256) |
+| Windows x64 便携包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-portable-20261211-001606.zip) | `EB3C1AADB65A87AA9254955AA5C00B5C3DFB4F3FDADB3664508C72B30BEF0DFE` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-portable-20261211-001606.zip.sha256) |
+| macOS Apple Silicon | [DMG](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-macos-20261211-001606.dmg) | `215FB2059E88706BD8B011F62A963DD2E0F3A24274978C22F752F1087D1743A9` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-macos-20261211-001606.dmg.sha256) |
+| macOS Apple Silicon | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-macos-20261211-001606.zip) | `160120CA7E1BDE2379B39362D8AA66C5D01996F2CE3D2F5C7123C30B4C8134CE` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-001606/ClipAssistant-macos-20261211-001606.zip.sha256) |
 
-SHA-256 可用于确认下载文件与发布文件一致。Windows 安装包和便携包任选其一；便携包需要完整解压后运行，不能只取出 EXE。
+SHA-256 可用于确认下载文件与发布文件一致。macOS 可把包和对应 `.sha256` 下载到同一目录后运行 `shasum -a 256 -c 文件名.sha256`；Windows PowerShell 可用 `(Get-FileHash .\文件名.zip -Algorithm SHA256).Hash` 与表中值比较。校验文件仅引用包文件名，不依赖构建机器路径。Windows 安装包和便携包任选其一；便携包需要完整解压后运行，不能只取出 EXE。
 
 ## 功能
 
@@ -61,6 +61,7 @@ SHA-256 可用于确认下载文件与发布文件一致。Windows 安装包和�
 
 - Windows 工程、设置、编辑器数据和日志默认位于 `%USERPROFILE%\Documents\ChatGPT\剪辑助手\用户数据`。
 - macOS 用户数据默认位于 `~/Library/Application Support/剪辑助手/用户数据`。
+- 软件会按当前 Windows 用户或 macOS 账户自动确定用户数据目录，不依赖开发者电脑上的固定绝对路径。剪辑工程引用的原始视频/音频仍可能位于你选择的素材目录；把工程迁移到另一台电脑后，请在工程中重新定位缺失素材。
 - Windows 上保存的 API 凭证使用 DPAPI，绑定当前 Windows 用户；macOS 使用 Apple Keychain。普通应用设置保存在用户数据目录中。环境变量提供的密钥仍由系统环境管理。
 - Antigravity CLI 的登录状态由该外部工具管理；剪辑助手保存工具位置并调用它。
 - 下载和导出文件写入软件中选定的位置。迁移到另一台 Windows 电脑或另一个用户时，DPAPI 凭证通常需要重新配置。
@@ -75,11 +76,11 @@ SHA-256 可用于确认下载文件与发布文件一致。Windows 安装包和�
 
 macOS 构建要求 Apple Silicon 和 Python 3.14.10。可在 macOS 上运行 `scripts/build_macos.sh`；仓库中的 GitHub Actions 工作流也会分别构建 Windows x64 和 macOS Apple Silicon 包。
 
-最近一次构建验证：本地 Windows 门禁通过，包括媒体预检、4 项 Python 回归、8 项 Node 安全测试、UI 资源生成、PyInstaller 构建和 `pip check`；[Windows CI](https://github.com/zy2589/-/actions/runs/47924408387) 与 [macOS CI](https://github.com/zy2589/-/actions/runs/47924407979) 均成功。
+本版本由仓库内 [Windows 构建工作流](https://github.com/zy2589/Jianjizhushou/actions/workflows/build-windows.yml)和 [macOS 构建工作流](https://github.com/zy2589/Jianjizhushou/actions/workflows/build-macos.yml)生成。每次构建和产物状态见本版本说明中的 Actions 运行链接。源码差异未在开发者本机重新打包。
 
 ## 安全与使用范围
 
-[本版文字审核报告](docs/security/reports/security-audit-20261208-111200.md)记录了源码、依赖、WebView 与本地服务、文件和归档路径、子进程、凭据、构建工作流及两平台发布工件的审核范围、发现和限制。SEC-08 标题颜色滤镜图问题已修复。报告同时说明了未完成的在线全量依赖扫描、实体 Mac 验收、Windows 代码签名和 macOS 公证；它不是第三方安全认证。
+[本版文字审核报告](docs/security/reports/security-audit-20261211-001606.md)记录了当前源码、依赖、WebView 与本地服务、文件和归档路径、子进程、凭据、构建工作流及两平台发布工件的审核范围、发现和限制；它不是第三方安全认证。
 
 本软件和仓库仅供作者本人及朋友个人使用；未经作者许可，不得转售、公开传播或用于商业用途。第三方依赖、模型和素材遵循各自许可证。
 
