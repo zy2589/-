@@ -120,8 +120,8 @@ def template_footer_with_phone(text, phone, previous_phone=''):
     return f'{footer.rstrip()}\n{phone}'
 
 
-def format_phone_like(existing,text):
-    """Add only the leading plus and preserve the entered number."""
+def format_phone_like(existing,text,prefer_existing_format=False):
+    """Add a leading plus and preserve entered digits, optionally using an exemplar's grouping."""
     existing=english_brackets(str(existing or '').strip())
     region='US'
     try:
@@ -142,9 +142,10 @@ def format_phone_like(existing,text):
         same_country=old_parsed.country_code==new_parsed.country_code
     except phonenumbers.NumberParseException:pass
     if same_country and len(old_digits)==len(new_digits) and new_digits:
-        # Keep the existing row/template style for non-US numbers when the
-        # pasted number is compact; US numbers use their fixed format above.
-        if any(char in text for char in ' ()-'):
+        # Keep grouping supplied by the user by default. Auto-detected values
+        # can request the user's exemplar format even when the source has its
+        # own spaces, parentheses, or hyphens.
+        if not prefer_existing_format and any(char in text for char in ' ()-'):
             return english_brackets(re.sub(r'\s+', ' ', text).strip())
         digits=iter(new_digits)
         return english_brackets(''.join(next(digits) if char.isdigit() else char for char in existing))

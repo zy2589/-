@@ -2962,6 +2962,27 @@ class App:
             # mapped to extra template numbers anymore.
         except (ValueError,OSError) as exc:self.status.config(text=str(exc))
 
+    def _manual_phone_format_example(self,exclude_index=None):
+        for row_index,phone_var in enumerate(self.phone_vars):
+            if row_index==exclude_index:continue
+            value=phone_var.get().strip()
+            automatic=self.auto_phone_values[row_index].strip()
+            if value and value!=automatic:return value
+        return ''
+
+    def _apply_manual_phone_format_to_detected(self):
+        from page_cache import format_phone_like
+        example=self._manual_phone_format_example()
+        if not example:return
+        for index,phone_var in enumerate(self.phone_vars):
+            automatic=self.auto_phone_values[index].strip()
+            if not automatic or phone_var.get().strip()!=automatic:continue
+            formatted=format_phone_like(example,automatic,prefer_existing_format=True)
+            if formatted and formatted!=automatic:
+                self.auto_phone_values[index]=formatted
+                self.original_phone_values[index]=formatted
+                phone_var.set(formatted)
+
     def load_matched_phone(self,index):
         from page_cache import read_pages,page_number_for_position,page_footer,format_phone_like
         try:
@@ -2971,7 +2992,9 @@ class App:
             _,phone=page_footer(pages[source_number])
         except (ValueError,OSError,KeyError):return
         if phone:
-            formatted_phone=format_phone_like(phone,phone)
+            example=self._manual_phone_format_example(exclude_index=index)
+            formatted_phone=(format_phone_like(example,phone,prefer_existing_format=True)
+                             if example else format_phone_like(phone,phone))
             if formatted_phone:phone=formatted_phone
         if self.phone_source_numbers[index]!=source_number:
             # A name/title edit can finish matching after the user has already
@@ -3012,6 +3035,7 @@ class App:
                 self.auto_phone_values[index]=formatted
                 self.original_phone_values[index]=formatted
             if formatted!=value:self.phone_vars[index].set(formatted)
+        self._apply_manual_phone_format_to_detected()
 
     def clear_auto_phone(self,index):
         if self.phone_vars[index].get().strip()==self.auto_phone_values[index]:
