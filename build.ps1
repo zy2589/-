@@ -34,11 +34,35 @@ $MltRuntimeStage = Join-Path $Build 'mlt-runtime-7.42'
 $MltStager = Join-Path $Root 'scripts\stage_mlt_runtime.ps1'
 
 # Keep the very large media executables out of Git history. Fetch the pinned
-# Gyan essentials archive during a build and verify its publisher checksum.
+# Gyan essentials archive from its GitHub mirror (fall back to gyan.dev) and
+# verify its publisher checksum.
 New-Item -ItemType Directory -Force -Path $FfmpegDownloadRoot | Out-Null
 if (!(Test-Path -LiteralPath $FfmpegArchive -PathType Leaf)) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip' -OutFile $FfmpegArchive
+    $FfmpegDownloadUrls = @(
+        'https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip',
+        'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip'
+    )
+    $FfmpegDownloaded = $false
+    foreach ($FfmpegDownloadUrl in $FfmpegDownloadUrls) {
+        for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+            try {
+                Invoke-WebRequest -Uri $FfmpegDownloadUrl -OutFile $FfmpegArchive -TimeoutSec 300
+                $FfmpegDownloaded = $true
+                break
+            } catch {
+                if (Test-Path -LiteralPath $FfmpegArchive -PathType Leaf) {
+                    Remove-Item -LiteralPath $FfmpegArchive -Force
+                }
+                Write-Warning ("FFmpeg download attempt {0}/3 from {1} failed: {2}" -f $Attempt, $FfmpegDownloadUrl, $_.Exception.Message)
+                if ($Attempt -lt 3) { Start-Sleep -Seconds ([Math]::Min(30, 5 * [Math]::Pow(2, $Attempt - 1))) }
+            }
+        }
+        if ($FfmpegDownloaded) { break }
+    }
+    if (!$FfmpegDownloaded) {
+        throw 'Could not download the pinned FFmpeg archive from either publisher mirror.'
+    }
 }
 $ActualFfmpegArchiveSha256 = (Get-FileHash -LiteralPath $FfmpegArchive -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($ActualFfmpegArchiveSha256 -ne $FfmpegArchiveSha256) {
