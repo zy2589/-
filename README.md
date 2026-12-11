@@ -2,11 +2,16 @@
 
 Windows x64 与 macOS Apple Silicon 桌面剪辑助手，用于视频下载与降噪、字幕听写和校对、多轨时间线剪辑、讲解标题卡片及视频抠图。
 
-**当前版本：** 剪辑助手 v20261211-174207（Windows 本机源码构建并已安装，未创建 GitHub Release） · [版本说明](docs/releases/剪辑助手-20261211-174207-版本说明.md)
+**当前版本：** 剪辑助手 v20261211-225135（Windows/macOS 构建成功，源码提交 `644d493`） · [Windows 构建工件](https://github.com/zy2589/Jianjizhushou/actions/runs/48758104814) · [macOS 构建工件](https://github.com/zy2589/Jianjizhushou/actions/runs/48758104749) · [版本说明](docs/releases/剪辑助手-20261211-225135-版本说明.md)
 
 ## 下载
 
-Windows x64 与 macOS Apple Silicon 包由[仓库构建工作流](https://github.com/zy2589/Jianjizhushou/actions)生成。每次运行的安装 ZIP、便携 ZIP、DMG、ZIP 与 SHA-256 校验文件保留 14 天，可在对应 Actions 运行的 Artifacts 区下载。本次不创建长期 GitHub Release。
+| 平台 | 下载内容 | 构建工件 |
+|---|---|---|
+| Windows x64 | 安装 ZIP、便携 ZIP 和 SHA-256 校验文件 | [Actions 运行 #14](https://github.com/zy2589/Jianjizhushou/actions/runs/48758104814) |
+| macOS Apple Silicon | DMG、ZIP 和 SHA-256 校验文件 | [Actions 运行 #19](https://github.com/zy2589/Jianjizhushou/actions/runs/48758104749) |
+
+两平台工件均由源码提交 `644d49396b7dbbbb1fce85dc3b6d5ad39c6c6396` 构建，保留至 2026-12-25；请在对应 Actions 运行页的 Artifacts 区下载。本版本未创建长期 GitHub Release。
 
 ## 功能
 
@@ -72,7 +77,7 @@ Windows x64 与 macOS Apple Silicon 包由[仓库构建工作流](https://github
 
 macOS 构建要求 Apple Silicon 和 Python 3.14.10。可在 macOS 上运行 `scripts/build_macos.sh`；仓库中的 GitHub Actions 工作流也会分别构建 Windows x64 和 macOS Apple Silicon 包。
 
-当前 Windows 程序已使用仓库自带的 `build.ps1 -SkipAutomatedChecks` 从本机源码构建并安装到 `%LOCALAPPDATA%\Programs\剪辑助手`。仓库工作流针对当前分支生成 Windows x64 和 macOS Apple Silicon 构建工件；工件保留 14 天，不代表创建了长期 GitHub Release。此版本未运行自动化测试或媒体预检；macOS 包为 ad-hoc 签名、未经 Apple 公证，且未在实体 Mac 上逐项人工验收。
+本版本 Windows 与 macOS Apple Silicon 构建均从提交 `644d49396b7dbbbb1fce85dc3b6d5ad39c6c6396` 成功生成。Windows 工件包含安装包和便携包；macOS 工件包含 DMG 与 ZIP。自动化测试和媒体预检已跳过；macOS 包为 ad-hoc 签名、未经 Apple 公证，且未在实体 Mac 上逐项人工验收。工件保留至 2026-12-25。
 
 ## 安全与使用范围
 
