@@ -399,7 +399,7 @@
             assertAutoCaptionContext(context);
             const percent = Math.max(2, Math.round(Number(current.progress || 0) * 100));
             progress.firstElementChild.style.width = `${percent}%`;
-            status.textContent = current.state === "extracting" ? "正在提取音频…" : current.state === "detecting-speech" ? `正在本地过滤静音与背景声… ${percent}%` : current.state === "transcribing" ? `${model.name || '所选听写引擎'} 正在转录… ${percent}%` : current.state === "punctuating" ? `正在按语义补充标点… ${percent}%` : "正在生成 CC 字幕轨道…";
+            status.textContent = current.state === "extracting" ? "正在提取音频…" : current.state === "detecting-speech" ? `正在本地过滤静音与背景声… ${percent}%` : current.state === "transcribing" ? `${model.name || '所选听写引擎'} 正在转录… ${percent}%` : current.state === "finalizing" ? `正在复核识别结果并生成字幕… ${percent}%` : current.state === "punctuating" ? `正在按语义补充标点… ${percent}%` : "正在生成 CC 字幕轨道…";
             if (current.state === "failed") throw new Error(current.error || "自动字幕生成失败");
             if (current.state === "cancelled") throw new Error("自动字幕已取消");
             if (current.state !== "completed") continue;
@@ -454,6 +454,7 @@
             renderAutoTranscript();
             const pendingCount = (current.result.reviewCaptions || []).length;
             const pipelineNotes = [];
+            if (current.result.transcriptionWarning) pipelineNotes.push(current.result.transcriptionWarning);
             if (current.result.vadWarning) pipelineNotes.push(`本地 VAD 未完成，已改用完整音频：${current.result.vadWarning}`);
             if (current.result.aiPunctuationWarning) pipelineNotes.push(`Antigravity 智能标点未完成，已改用规则断句：${current.result.aiPunctuationWarning}`);
             else if (current.result.aiPunctuationApplied) pipelineNotes.push("已完成 Antigravity 智能标点与语义断句。");

@@ -2,33 +2,25 @@
 
 Windows x64 与 macOS Apple Silicon 桌面剪辑助手，用于视频下载与降噪、字幕听写和校对、多轨时间线剪辑、讲解标题卡片及视频抠图。
 
-**当前版本：** [剪辑助手 v20261211-082936（2026-12-11）](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-082936) · [下载 Windows/macOS 版本](https://github.com/zy2589/Jianjizhushou/releases/tag/v20261211-082936) · [文字版安全审核报告](docs/security/reports/security-audit-20261211-082936.md) · [版本说明](docs/releases/剪辑助手-20261211-082936-版本说明.md)
-
-本版源码快照为 [v20261211-082936 tag](https://github.com/zy2589/Jianjizhushou/tree/v20261211-082936)。Windows/macOS Apple Silicon 安装包由仓库内 GitHub Actions 分别构建；完成状态、校验值与平台限制见下文。
+**当前版本：** 剪辑助手 v20261211-174207（Windows 本机源码构建并已安装，未创建 GitHub Release） · [版本说明](docs/releases/剪辑助手-20261211-174207-版本说明.md)
 
 ## 下载
 
-| 平台 | 下载包 | SHA-256 | 校验文件 |
-|---|---|---|---|
-| Windows x64 安装包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-installer-20261211-082936.zip) | `C663F2363CEE6320D29DC663DF1F0CB325A07572E1F1B7A8AE2AC76B82673F74` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-installer-20261211-082936.zip.sha256) |
-| Windows x64 便携包 | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-portable-20261211-082936.zip) | `A42E80B9B918AB6AD665859ECD592840CD64E1B8549A70590E2C8DA72CB4DBD4` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-portable-20261211-082936.zip.sha256) |
-| macOS Apple Silicon | [DMG](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.dmg) | `49D48C70D0EF942D8326B3E08A8E31958493303AD8AB813E16F342D21DD1C225` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.dmg.sha256) |
-| macOS Apple Silicon | [ZIP](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.zip) | `42F79D9ACCBDC9FF31EF097AEE06FA5BEF59A87180C1D1D8CF0E0BE7DCB9B8A0` | [`.sha256`](https://github.com/zy2589/Jianjizhushou/releases/download/v20261211-082936/ClipAssistant-macos-20261211-082936.zip.sha256) |
-
-SHA-256 可用于确认下载文件与发布文件一致。macOS 可把包和对应 `.sha256` 下载到同一目录后运行 `shasum -a 256 -c 文件名.sha256`；Windows PowerShell 可用 `(Get-FileHash .\文件名.zip -Algorithm SHA256).Hash` 与表中值比较。校验文件仅引用包文件名，不依赖构建机器路径。Windows 安装包和便携包任选其一；便携包需要完整解压后运行，不能只取出 EXE。
+Windows x64 与 macOS Apple Silicon 包由[仓库构建工作流](https://github.com/zy2589/Jianjizhushou/actions)生成。每次运行的安装 ZIP、便携 ZIP、DMG、ZIP 与 SHA-256 校验文件保留 14 天，可在对应 Actions 运行的 Artifacts 区下载。本次不创建长期 GitHub Release。
 
 ## 功能
 
 ### 下载与降噪
 
 - 下载区提供 12 行批量任务，可粘贴视频链接并填写人名、号码/文案、视频名称、正确文案和语言；可以选择是否同步新建剪辑工程。
-- 支持全局和逐行设置 DeepFilterNet 降噪强度，**默认值为 0**。未选择降噪时保留原音；处理降噪时只处理音频并复制原视频流。降噪失败会保留可用的视频版本，并可重试。
+- 下载页语言下拉框包含程序内置的全部语音识别语种，并可直接输入列表外的语言名称。使用某个语言前，需在“引流模板”中从英语模板复制、翻译文案并保存对应语言模板；海地克里奥尔语也在内置列表中。
+- 支持全局和逐行设置 DeepFilterNet 降噪强度，**默认值为 0**。未选择降噪时保留原音；处理降噪时只处理音频并复制原视频流。下载区开头前 2 秒也会降噪，并限制该段最大衰减以照顾轻声，再平滑过渡到所选强度；降噪失败会保留可用的视频版本，并可重试。
 - 支持引流图片模板、配色和标题行数设置；悬停视频名称可预览标题，手动调整换行和样式后即时查看。
-- 自动识别号码的显示会沿用首个手动号码的格式；生成结果只采用本行手动填写的号码，未手动填写时保持无号码。
+- 自动识别号码会先按当前行已有号码解析国家区号，再采用该国家的标准分组；北美号码使用既有格式 `+1(917)238-6846`，并统一使用英文半角括号。源号码有连字符、空格或缺少括号时也会规范化。生成结果只采用本行手动填写的号码；未填写号码时只导出标题，不导出下方整块引流文案。
 
 ### 字幕与文字校对
 
-- 听写引擎可选 Deepgram Nova-3（默认）、Gemini、Groq Whisper 或本地 Whisper；可选择识别语言，也可使用自动检测。
+- 听写引擎可选 Deepgram Nova-3（默认）、Gemini、Groq Whisper 或本地 Whisper；可选择识别语言，也可使用自动检测。Windows 本地 Whisper 通过英文临时路径别名传递模型与音频文件，兼容中文用户数据路径；CPU 识别最多使用 16 个线程，并显示实时识别及字幕整理进度。主识别文字会先缓存；可选音频复核或文案对齐失败时仍会用首次识别文字生成字幕。
 - 识别文稿可用于字幕校对和时间线剪辑。Gemini、Vertex 或 Antigravity CLI 可用于文案纠正等 AI 辅助功能；听写引擎和文案校对服务分别设置。
 - 可生成中文辅助字幕供编辑校对；手动修改后的中文会保留。辅助字幕只用于编辑查看，不进入视频或 DaVinci 导出。
 - 字幕可在时间线上调整样式；支持独立导出字幕文件，以及透明背景字幕视频。
@@ -36,7 +28,9 @@ SHA-256 可用于确认下载文件与发布文件一致。macOS 可把包和对
 ### 时间线与标题卡片
 
 - 多轨时间线支持视频、音频和字幕编辑，可剪切、修剪、调整画面位置和大小，并使用多种分屏及画中画布局。
+- **一键匹配**会同时为所有已打开工程启动独立的后台匹配任务，保持当前工程标签不跳转；结果写回各自工程。匹配期间可以切换查看，若工程的文案、时间线或字幕发生变化，会跳过旧结果以保护新编辑。
 - 工程可切换 **9:16 竖屏**和 **16:9 横屏**；预览菜单还提供常用分辨率选择。
+- 导出可输入任意大于 0 的有限倍速，不设固定上下限；画面、字幕和音频同步变速。音频速度会拆分成 FFmpeg 支持的多段处理，适用于低于 0.5 倍或高于 2 倍的数值。
 - 标题卡片栏展示多款讲解标题版式和实际缩略效果。悬停可预览动效，点击后会在播放头新建标题；排版以模板缩略图为参照，预览和导出共用标题布局参数。
 - 标题文案会自动换行和缩放。每条标题可单独设置字体、主标题色、装饰线色、底色、底板和全屏状态；也可手动选择文字，为局部字词改色。Jesus、God、Holy Spirit 等默认高亮词会按底板明暗选择对比色。
 - 标题配图默认不添加；需要时可手动添加多张图片，放在左侧、右侧、底图或自由拖动到画面中的位置。
@@ -45,6 +39,7 @@ SHA-256 可用于确认下载文件与发布文件一致。macOS 可把包和对
 
 - 抠图区提供独立的视频处理页面，可导入视频、处理背景并继续调整画面。
 - 工程首页可按日期和名称管理工程，创建备份并恢复；清理面板可查看缓存、旧发布包和暂存内容后再选择清理。永久删除工程与清理缓存分开操作，删除前会再次确认。
+- 重置工程时会取消上一段视频的后台分析任务、移除对应预览缓存，并释放主播放器、备用播放器和叠加解码器；重置后可直接导入新素材，无需重启软件。
 
 ## 安装与运行
 
@@ -77,13 +72,11 @@ SHA-256 可用于确认下载文件与发布文件一致。macOS 可把包和对
 
 macOS 构建要求 Apple Silicon 和 Python 3.14.10。可在 macOS 上运行 `scripts/build_macos.sh`；仓库中的 GitHub Actions 工作流也会分别构建 Windows x64 和 macOS Apple Silicon 包。
 
-本版本由仓库内 [Windows 构建工作流](https://github.com/zy2589/Jianjizhushou/actions/workflows/build-windows.yml)和 [macOS 构建工作流](https://github.com/zy2589/Jianjizhushou/actions/workflows/build-macos.yml)生成。每次构建和产物状态见本版本说明中的 Actions 运行链接。源码差异未在开发者本机重新打包。
+当前 Windows 程序已使用仓库自带的 `build.ps1 -SkipAutomatedChecks` 从本机源码构建并安装到 `%LOCALAPPDATA%\Programs\剪辑助手`。仓库工作流针对当前分支生成 Windows x64 和 macOS Apple Silicon 构建工件；工件保留 14 天，不代表创建了长期 GitHub Release。此版本未运行自动化测试或媒体预检；macOS 包为 ad-hoc 签名、未经 Apple 公证，且未在实体 Mac 上逐项人工验收。
 
 ## 安全与使用范围
 
-[本版文字审核报告](docs/security/reports/security-audit-20261211-082936.md)记录了当前源码、依赖、WebView 与本地服务、文件和归档路径、子进程、凭据、构建工作流及两平台发布工件的审核范围、发现和限制；它不是第三方安全认证。
-
-本软件和仓库仅供作者本人及朋友个人使用；未经作者许可，不得转售、公开传播或用于商业用途。第三方依赖、模型和素材遵循各自许可证。
+本软件和仓库仅供作者本人及朋友个人使用；未经作者许可，不得转售、公开传播或用于商业用途。第三方依赖、模型和素材遵循各自许可证。此处的构建说明不是第三方安全认证。
 
 ## 仓库内容
 

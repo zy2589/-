@@ -35,6 +35,7 @@ import {
   analyzeWaveformRange,
   analyzeNoiseProfile,
   cachedMediaPreview,
+  removeCachedMediaPreview,
   cancelExport,
   createMediaPreviewAsync,
   createProjectCover,
@@ -171,7 +172,15 @@ function drainMediaAnalysisQueue() {
     const entry = mediaAnalysisQueue.shift();
     activeMediaAnalyses += 1;
     Promise.resolve()
-      .then(entry.task)
+      .then(() => {
+        if (entry.signal?.aborted) {
+          const error = new Error("素材分析已取消。");
+          error.name = "AbortError";
+          error.code = "ABORT_ERR";
+          throw error;
+        }
+        return entry.task();
+      })
       .then(entry.resolve, entry.reject)
       .finally(() => {
         activeMediaAnalyses -= 1;
@@ -180,11 +189,24 @@ function drainMediaAnalysisQueue() {
   }
 }
 
-function enqueueMediaAnalysis(task) {
+function enqueueMediaAnalysis(task, options = {}) {
   return new Promise((resolve, reject) => {
-    mediaAnalysisQueue.push({ task, resolve, reject });
+    mediaAnalysisQueue.push({ task, resolve, reject, signal: options.signal, jobId: options.jobId });
     drainMediaAnalysisQueue();
   });
+}
+
+function removeQueuedMediaAnalyses(jobIds) {
+  if (!jobIds.size) return;
+  for (let index = mediaAnalysisQueue.length - 1; index >= 0; index -= 1) {
+    const entry = mediaAnalysisQueue[index];
+    if (!jobIds.has(entry.jobId)) continue;
+    mediaAnalysisQueue.splice(index, 1);
+    const error = new Error("工程已重置，旧素材分析已取消。");
+    error.name = "AbortError";
+    error.code = "ABORT_ERR";
+    entry.reject(error);
+  }
 }
 
 function uploadDirectory() {
@@ -284,15 +306,26 @@ function mediaAnalysisKey(filePath, kind) {
   return `${path.resolve(filePath)}:${stat.size}:${stat.mtimeMs}:${kind}`;
 }
 
-function startMediaAnalysis(filePath, kind, initial = {}) {
+function startMediaAnalysis(filePath, kind, initial = {}, projectId = "") {
   if (!filePath || !fs.existsSync(filePath) || !["video", "audio"].includes(kind))
     return "";
   const key = mediaAnalysisKey(filePath, kind);
   const existing = mediaAnalysisKeys.get(key);
-  if (existing && mediaAnalysisJobs.has(existing)) return existing;
+  const existingJob = existing ? mediaAnalysisJobs.get(existing) : null;
+  if (existingJob && ["running", "completed"].includes(existingJob.state)) {
+    if (projectId) existingJob.projectIds.add(String(projectId));
+    return existing;
+  }
+  const controller = new AbortController();
   const jobId = crypto.randomUUID();
   const job = {
     jobId,
+    key,
+    filePath,
+    kind,
+    projectIds: new Set(projectId ? [String(projectId)] : []),
+    controller,
+    previewPath: cachedMediaPreview(filePath, kind) || "",
     state: "running",
     progress: 0.03,
     error: "",
@@ -300,11 +333,12 @@ function startMediaAnalysis(filePath, kind, initial = {}) {
   };
   mediaAnalysisJobs.set(jobId, job);
   mediaAnalysisKeys.set(key, jobId);
-  enqueueMediaAnalysis(async () => {
+  job.done = enqueueMediaAnalysis(async () => {
       // Metadata probing stays in the single background analysis queue, so
       // importing is immediate while rotation/display dimensions are always
       // refreshed even for projects created by an older ClipAssistant version.
-      const metadata = await probeMediaAsync(filePath);
+      const metadata = await probeMediaAsync(filePath, { signal: controller.signal });
+      if (controller.signal.aborted) throw Object.assign(new Error("素材分析已取消。"), { name: "AbortError", code: "ABORT_ERR" });
       job.progress = 0.15;
       job.result = { ...metadata, ...playbackAudioReference(filePath), analysisPending: true };
       const previewPath =
@@ -313,7 +347,12 @@ function startMediaAnalysis(filePath, kind, initial = {}) {
           : cachedMediaPreview(filePath, kind);
       const generatedPreview = previewPath
         ? previewPath
-        : await createMediaPreviewAsync(filePath, kind).catch(() => null);
+        : await createMediaPreviewAsync(filePath, kind, { signal: controller.signal }).catch((error) => {
+            if (controller.signal.aborted || error?.name === "AbortError") throw error;
+            return null;
+          });
+      if (controller.signal.aborted) throw Object.assign(new Error("素材分析已取消。"), { name: "AbortError", code: "ABORT_ERR" });
+      job.previewPath = generatedPreview || job.previewPath;
       job.progress = 0.42;
       job.result = {
         ...metadata,
@@ -335,7 +374,9 @@ function startMediaAnalysis(filePath, kind, initial = {}) {
                 Math.ceil(Number(metadata.duration || 0) * 300),
               ),
             ),
+            { signal: controller.signal },
           ).catch(() => []);
+      if (controller.signal.aborted) throw Object.assign(new Error("素材分析已取消。"), { name: "AbortError", code: "ABORT_ERR" });
       job.progress = 1;
       job.state = "completed";
       job.result = {
@@ -344,10 +385,15 @@ function startMediaAnalysis(filePath, kind, initial = {}) {
         previewPath: generatedPreview || "",
         previewUrl: generatedPreview ? registerAsset(generatedPreview).url : "",
       };
-    })
+    }, { signal: controller.signal, jobId })
     .catch((error) => {
-      job.state = "failed";
-      job.error = error?.message || String(error);
+      if (controller.signal.aborted || error?.name === "AbortError" || error?.code === "ABORT_ERR") {
+        job.state = "cancelled";
+        job.error = "工程已重置，旧素材分析已取消。";
+      } else {
+        job.state = "failed";
+        job.error = error?.message || String(error);
+      }
     });
   while (mediaAnalysisJobs.size > 128) {
     const oldest = mediaAnalysisJobs.keys().next().value;
@@ -357,10 +403,42 @@ function startMediaAnalysis(filePath, kind, initial = {}) {
   return jobId;
 }
 
+async function cancelProjectMediaAnalysis(projectId) {
+  const id = String(projectId || "");
+  if (!id) return 0;
+  let cancelled = 0;
+  const invalidated = [];
+  const cancelledIds = new Set();
+  for (const [jobId, job] of mediaAnalysisJobs) {
+    if (!job.projectIds?.delete(id)) continue;
+    if (job.projectIds.size) continue;
+    if (mediaAnalysisKeys.get(job.key) === jobId) mediaAnalysisKeys.delete(job.key);
+    invalidated.push(job);
+    if (job.state === "running") {
+      job.state = "cancelled";
+      job.error = "工程已重置，旧素材分析已取消。";
+      job.controller?.abort();
+      cancelledIds.add(jobId);
+      cancelled += 1;
+    }
+  }
+  removeQueuedMediaAnalyses(cancelledIds);
+  await Promise.allSettled(invalidated.map((job) => job.done));
+  for (const job of invalidated)
+    removeCachedMediaPreview(job.filePath, job.kind);
+  return cancelled;
+}
+
 function mediaAnalysisStatus(jobId) {
   const job = mediaAnalysisJobs.get(String(jobId || ""));
   if (!job) throw new Error("素材后台分析任务不存在或已经过期。");
-  return { ...job };
+  return {
+    jobId: job.jobId,
+    state: job.state,
+    progress: job.progress,
+    error: job.error,
+    result: job.result,
+  };
 }
 
 function startAssetServer() {
@@ -676,7 +754,7 @@ async function importedAsset(projectId, selected, kind) {
         waveform: [],
         analysisPending: true,
       };
-      asset.analysisJobId = startMediaAnalysis(staged, kind, asset);
+      asset.analysisJobId = startMediaAnalysis(staged, kind, asset, projectId);
       return asset;
     }
     if (kind === "subtitle")
@@ -718,6 +796,7 @@ function rehydrateMedia(
   kind,
   analyzeMissing = true,
   requireWaveform = false,
+  projectId = "",
 ) {
   // Preserve old projects: prefer the original path but fall back to the old
   // project-local media copy when the original was moved or removed.
@@ -758,6 +837,7 @@ function rehydrateMedia(
         item.path,
         kind,
         waveformTooCoarse ? { ...hydrated, waveform: [] } : hydrated,
+        projectId,
       );
     return hydrated;
   }
@@ -793,27 +873,28 @@ function loadProjectForUi(id) {
       "video",
       true,
       true,
+      id,
     );
   if (data.denoisedAudio?.path)
-    data.denoisedAudio = rehydrateMedia(data.denoisedAudio, "audio", false);
+  data.denoisedAudio = rehydrateMedia(data.denoisedAudio, "audio", false, false, id);
   data.videoLayers = (data.videoLayers || []).map((item) =>
-    rehydrateMedia(item, "video", false),
+    rehydrateMedia(item, "video", false, false, id),
   );
   data.images = (data.images || []).map((item) =>
     rehydrateMedia(item, "image"),
   );
   data.audioAssets = (data.audioAssets || []).map((item) =>
-    rehydrateMedia(item, "audio", false),
+    rehydrateMedia(item, "audio", false, false, id),
   );
   data.libraryAssets = (data.libraryAssets || []).map((item) =>
-    rehydrateMedia(item, item?.kind, false),
+    rehydrateMedia(item, item?.kind, false, false, id),
   );
   const hydrateNested=(groups,depth=0)=>{
     if(depth>32)return;
     for(const group of groups||[]){
       for(const entry of group.nestedTimeline?.children||[]){
         const kind={videolayer:'video',audioasset:'audio',image:'image'}[entry.type];
-        if(kind&&entry.object?.path)entry.object=rehydrateMedia(entry.object,kind,false);
+        if(kind&&entry.object?.path)entry.object=rehydrateMedia(entry.object,kind,false,false,id);
       }
       hydrateNested(group.nestedTimeline?.compounds,depth+1);
     }
@@ -1596,9 +1677,14 @@ nativeMethods = {
     return deleteProject(id, {updatedAt: options.updatedAt, permanent: options.permanent === true});
   }),
   releaseProjectAssets: safe((id) => releaseProjectAssets(id)),
-  resetProject: safe((input) => typeof input === "string"
-    ? resetProject(input)
-    : resetProject(input?.projectId, {preserveScript: input?.preserveScript === true})),
+  resetProject: safe(async (input) => {
+    const projectId = String(typeof input === "string" ? input : input?.projectId || "");
+    await cancelProjectMediaAnalysis(projectId);
+    releaseProjectAssets(projectId);
+    return resetProject(projectId, {
+      preserveScript: typeof input !== "string" && input?.preserveScript === true,
+    });
+  }),
   clearProjectCache: safe((id) => clearProjectCache(id)),
   loadProject: safe((id) => loadProjectForUi(id)),
   listProjectHistory: safe((id) => listProjectHistory(id)),

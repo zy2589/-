@@ -290,6 +290,72 @@ export function modelPath(id = "") {
   return path.join(supportRoot(), "models", spec.file);
 }
 
+function createWindowsWhisperCliAliases(modelFile, audioFile, outputPrefix) {
+  if (!isWindows) {
+    return { modelFile, audioFile, outputPrefix, cleanup() {} };
+  }
+  const isAsciiPath = (value) => /^[\x00-\x7F]+$/.test(String(value || ""));
+  if ([modelFile, audioFile, outputPrefix].every(isAsciiPath)) {
+    return { modelFile, audioFile, outputPrefix, cleanup() {} };
+  }
+
+  // whisper.cpp's Windows CLI receives narrow argv strings. Keep its file
+  // arguments ASCII by making short-lived directory junctions to the real
+  // model and work folders. Node itself continues to use the original paths.
+  const candidates = [
+    os.tmpdir(),
+    process.env.TEMP || "",
+    process.env.SystemRoot ? path.join(process.env.SystemRoot, "Temp") : "C:\\Windows\\Temp",
+  ];
+  let aliasRoot = "";
+  for (const candidate of [...new Set(candidates.filter(Boolean))]) {
+    const absolute = path.resolve(candidate);
+    if (!isAsciiPath(absolute)) continue;
+    try {
+      aliasRoot = fs.mkdtempSync(path.join(absolute, "clipassist-whisper-"));
+      break;
+    } catch {
+      // Try the next standard temporary directory.
+    }
+  }
+  if (!aliasRoot) {
+    throw new Error("无法创建英文路径的 Whisper 临时目录；请检查 Windows 临时目录权限。");
+  }
+
+  const modelDirectory = path.join(aliasRoot, "m");
+  const audioDirectory = path.join(aliasRoot, "a");
+  const createdLinks = [];
+  const cleanup = () => {
+    for (const link of createdLinks.reverse()) {
+      try {
+        fs.rmdirSync(link);
+      } catch {
+        // A failed alias cleanup must not hide the transcription result.
+      }
+    }
+    try {
+      fs.rmdirSync(aliasRoot);
+    } catch {
+      // The OS may still be releasing the child process handle.
+    }
+  };
+  try {
+    fs.symlinkSync(path.dirname(modelFile), modelDirectory, "junction");
+    createdLinks.push(modelDirectory);
+    fs.symlinkSync(path.dirname(audioFile), audioDirectory, "junction");
+    createdLinks.push(audioDirectory);
+  } catch (error) {
+    cleanup();
+    throw new Error(`无法创建 Whisper 英文路径别名：${error.message}`, { cause: error });
+  }
+  return {
+    modelFile: path.join(modelDirectory, path.basename(modelFile)),
+    audioFile: path.join(audioDirectory, path.basename(audioFile)),
+    outputPrefix: path.join(audioDirectory, path.basename(outputPrefix)),
+    cleanup,
+  };
+}
+
 function modelHeaderValid(file) {
   if (!file || !fs.existsSync(file)) return false;
   const header = Buffer.alloc(16);
@@ -1803,6 +1869,7 @@ export function transcriptOnPlacedClips(segments, clips = []) {
 
 async function verifyAudioOmissions(job,segments,script,duration) {
   if(!job.inputPath || !fs.existsSync(job.inputPath))return segments;
+  const localEngine=(job.engine||loadSpeechSettings().engine)==='local';
   const transcribe=async(start,length)=>{
     if(job.state==='cancelled')throw new Error('cancelled');
     const directory=fs.mkdtempSync(path.join(supportRoot(),'verify-omission-'));
@@ -1835,10 +1902,14 @@ async function verifyAudioOmissions(job,segments,script,duration) {
       throw new Error(error.message);
     } finally {clearTimeout(timer);if(job.controller===controller)job.controller=null;fs.rmSync(directory,{recursive:true,force:true});}
   };
-  segments=await refineSentenceTimings(segments,{duration,transcribe});
-  segments=await recoverUntranscribedGaps({segments,duration,transcribe,sourceClips:job.sourceClips});
-  if(script)segments=await recoverAudioOmissions({segments,script,duration,transcribe});
-  return verifyAdjacentAsrEchoes({segments,duration,transcribe});
+  // whisper.cpp is launched with -sow and already returns word-level timing.
+  // Reopening the 1.5 GB model for every sentence adds minutes to local jobs
+  // while rarely changing those timestamps. Keep a small number of targeted
+  // audio checks for possible omissions and repeated-word echoes instead.
+  if(!localEngine)segments=await refineSentenceTimings(segments,{duration,transcribe});
+  segments=await recoverUntranscribedGaps({segments,duration,transcribe,sourceClips:job.sourceClips,maxChecks:localEngine?2:24});
+  if(script)segments=await recoverAudioOmissions({segments,script,duration,transcribe,maxChecks:localEngine?2:12});
+  return verifyAdjacentAsrEchoes({segments,duration,transcribe,maxChecks:localEngine?2:12});
 }
 
 function restoreCollapsedDeepgramChunkTimes(segments = [], duration = 0, vadMapping = []) {
@@ -2041,6 +2112,9 @@ function watchTranscriptChild(job, child, { wavPath, duration, script, removals,
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() || "";
     for (const line of lines) {
+      const progress = line.match(/progress\s*=\s*(\d+)/i);
+      if (progress)
+        job.progress = 0.06 + (Number(progress[1]) / 100) * 0.9;
       try {
         const event = JSON.parse(line);
         if (event.type === "progress")
@@ -2059,9 +2133,6 @@ function watchTranscriptChild(job, child, { wavPath, duration, script, removals,
   child.stderr?.on("data", (chunk) => {
     workerError = (workerError + chunk.toString()).slice(-8000);
     consume(chunk);
-    const progress = String(chunk).match(/progress\s*=\s*(\d+)/i);
-    if (progress)
-      job.progress = 0.06 + (Number(progress[1]) / 100) * 0.9;
   });
   child.on("error", (error) => {
     job.state = "failed";
@@ -2364,34 +2435,54 @@ async function startLocalTranscription(job, context) {
     );
     return;
   }
+  let cliPaths = null;
   try {
     job.progress = 0.07;
     const cli = await ensureWhisperCli();
     const prefix = path.join(path.dirname(context.wavPath), "whisper-out");
     const jsonPath = `${prefix}.json`;
+    cliPaths = createWindowsWhisperCliAliases(
+      modelPath(spec.id), context.wavPath, prefix,
+    );
     const args = [
       "-m",
-      modelPath(spec.id),
+      cliPaths.modelFile,
       "-f",
-      context.wavPath,
+      cliPaths.audioFile,
       "-l",
       (context.speechLanguage || job.speechLanguage || speechLanguage()) === "auto" ? "auto" : (context.speechLanguage || job.speechLanguage || speechLanguage()),
+      "-pp",
       "-t",
-      String(Math.max(2, Math.min(8, os.cpus()?.length || 4))),
+      String(Math.max(2, Math.min(16, os.cpus()?.length || 4))),
       "-sow",
       "-ml",
       "24",
       "-oj",
       "-of",
-      prefix,
+      cliPaths.outputPrefix,
     ];
+    const originalCleanup = context.cleanup;
     watchTranscriptChild(
       job,
       spawn(cli, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true }),
-      { ...context, jsonPath },
+      {
+        ...context,
+        jsonPath,
+        cleanup: () => {
+          try {
+            originalCleanup();
+          } finally {
+            cliPaths.cleanup();
+          }
+        },
+      },
     );
   } catch (error) {
-    context.cleanup();
+    try {
+      context.cleanup();
+    } finally {
+      cliPaths?.cleanup();
+    }
     job.state = "failed";
     job.error = error.message;
     logSpeechFailure(job,"local-whisper-setup",error);
@@ -2626,9 +2717,22 @@ function applyManuscriptFormattingOnly(words=[], script="") {
 
 async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines, script = "", forcedAlignment = false, fallbackText = "") {
   if(job.state==='cancelled')return;
+  job.state='finalizing';
+  job.progress=Math.max(Number(job.progress)||0,0.97);
+  logSpeechJob(job,'finalization-started',{engine:String(job.engine||''),localVerificationBudget:job.engine==='local'?6:null});
   let unique = normalizeTranscriptTimebase(segments, duration);
   unique = tightenTranscriptWordTimes(recoverIncompleteSegments(stitchTranscriptSegments(unique), fallbackText, duration));
-  unique = normalizeBibleVersionSegments(await verifyAudioOmissions(job,unique,job.proofread===false?'':script,duration));
+  const primaryTranscript=unique.map(segment=>({...segment}));
+  if(job.cacheKey) {try{writeTranscriptCache(supportRoot(),job.cacheKey,primaryTranscript,fallbackText,job.asrModel||'');}catch{/* keep the first-pass transcript even if optional checks later fail */}}
+  let transcriptionWarning='';
+  try {
+    unique = normalizeBibleVersionSegments(await verifyAudioOmissions(job,unique,job.proofread===false?'':script,duration));
+  } catch(error) {
+    if(job.state==='cancelled')return;
+    unique=primaryTranscript;
+    transcriptionWarning='音频复核未完成，已使用首次识别结果生成字幕。';
+    logSpeechJob(job,'verification-fallback',{errorName:String(error?.name||'Error')});
+  }
   if(unique.some(s=>s.asrEchoVerified))fallbackText=unique.map(s=>s.text).join(' ');
   if(job.state==='cancelled')return;
   const orderedTranscript=[...unique].sort((a,b)=>a.start-b.start);
@@ -2651,27 +2755,35 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
   if (!recognizedWords.length) throw new Error(placed?'当前时间线没有保留可匹配的人声，请检查音频片段裁切范围。':'没有识别到清晰的人声。');
   const manuscript = String(script || "").trim();
   const correctScript = job.proofread===false ? "" : manuscript;
-  const aligned = correctScript
-    ? alignScript({ segments: unique, script: correctScript, duration:outputDuration, recoverMissing: false })
-    : null;
-  if(aligned && placed) {
-    const full=alignScript({segments:sourceSegments,script:correctScript,duration,recoverMissing:false});
-    const removedExpected=new Set(full.operations.filter(op=>op.spoken && op.expected && !placed.some(c=>op.spoken.start<c.sourceEnd && op.spoken.end>c.sourceStart)).map(op=>op.expected.scriptIndex));
-    const removedIds=new Set(aligned.issues.filter(issue=>issue.type==='missing' && aligned.operations.filter(op=>op.issueId===issue.id && op.expected).length && aligned.operations.filter(op=>op.issueId===issue.id && op.expected).every(op=>removedExpected.has(op.expected.scriptIndex))).map(issue=>issue.id));
-    aligned.issues=aligned.issues.filter(issue=>!removedIds.has(issue.id));
+  let aligned=null,plan=null,formatOnlyPlan=null;
+  try {
+    aligned = correctScript
+      ? alignScript({ segments: unique, script: correctScript, duration:outputDuration, recoverMissing: false })
+      : null;
+    if(aligned && placed) {
+      const full=alignScript({segments:sourceSegments,script:correctScript,duration,recoverMissing:false});
+      const removedExpected=new Set(full.operations.filter(op=>op.spoken && op.expected && !placed.some(c=>op.spoken.start<c.sourceEnd && op.spoken.end>c.sourceStart)).map(op=>op.expected.scriptIndex));
+      const removedIds=new Set(aligned.issues.filter(issue=>issue.type==='missing' && aligned.operations.filter(op=>op.issueId===issue.id && op.expected).length && aligned.operations.filter(op=>op.issueId===issue.id && op.expected).every(op=>removedExpected.has(op.expected.scriptIndex))).map(issue=>issue.id));
+      aligned.issues=aligned.issues.filter(issue=>!removedIds.has(issue.id));
+    }
+    for(const issue of aligned?.issues||[])if(issue.type==='missing'){issue.needsAudioReview=true;issue.reason='未识别到这段内容，请先试听核对；确认漏读后再补录';}
+    plan = aligned ? pendingCaptionPlan(aligned) : null;
+    if(aligned&&plan)logSpeechJob(job,'script-alignment-ready',{
+      scriptWordCount:aligned.expected.length,
+      matchedWordCount:aligned.operations.filter(operation=>operation.expected&&operation.spoken&&['match','near'].includes(operation.type)).length,
+      mismatchReviewCount:plan.issues.filter(issue=>issue.type==='mismatch').length,
+      unverifiedAdditionCount:plan.issues.filter(issue=>issue.type==='unverifiedAddition').length,
+      cutUnmatchedWordCount:aligned.operations.filter(operation=>operation.spoken&&!operation.expected&&operation.action==='cut').length,
+    });
+    formatOnlyPlan = !aligned&&manuscript
+      ? pendingCaptionPlan(alignScript({segments:unique,script:manuscript,duration:outputDuration,recoverMissing:false}),{reviewUnmatched:false})
+      : null;
+  } catch(error) {
+    if(job.state==='cancelled')return;
+    aligned=null;plan=null;formatOnlyPlan=null;
+    transcriptionWarning=[transcriptionWarning,'文案对齐未完成，已使用首次识别文字生成字幕。'].filter(Boolean).join('；');
+    logSpeechJob(job,'alignment-fallback',{errorName:String(error?.name||'Error')});
   }
-  for(const issue of aligned?.issues||[])if(issue.type==='missing'){issue.needsAudioReview=true;issue.reason='未识别到这段内容，请先试听核对；确认漏读后再补录';}
-  const plan = aligned ? pendingCaptionPlan(aligned) : null;
-  if(aligned&&plan)logSpeechJob(job,'script-alignment-ready',{
-    scriptWordCount:aligned.expected.length,
-    matchedWordCount:aligned.operations.filter(operation=>operation.expected&&operation.spoken&&['match','near'].includes(operation.type)).length,
-    mismatchReviewCount:plan.issues.filter(issue=>issue.type==='mismatch').length,
-    unverifiedAdditionCount:plan.issues.filter(issue=>issue.type==='unverifiedAddition').length,
-    cutUnmatchedWordCount:aligned.operations.filter(operation=>operation.spoken&&!operation.expected&&operation.action==='cut').length,
-  });
-  const formatOnlyPlan = !aligned&&manuscript
-    ? pendingCaptionPlan(alignScript({segments:unique,script:manuscript,duration:outputDuration,recoverMissing:false}),{reviewUnmatched:false})
-    : null;
   const formattedSpeech = !plan&&formatOnlyPlan
     ? applyManuscriptFormattingOnly(formatOnlyPlan.words,manuscript)
     : recognizedWords;
@@ -2679,6 +2791,10 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
     normalizeScriptureReferences(plan ? plan.words : formattedSpeech,{rangeReference:manuscript}),
     manuscript,
   );
+  if(!words.length&&recognizedWords.length) {
+    words=recognizedWords;
+    transcriptionWarning=[transcriptionWarning,'字幕整理未完成，已保留首次识别文字。'].filter(Boolean).join('；');
+  }
   let aiPunctuationApplied = false;
   let aiPunctuationWarning = "";
   if (job.naturalPunctuation && !antigravityReviewReady()) {
@@ -2687,12 +2803,12 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
     const controller = new AbortController();
     job.controller = controller;
     job.state = "punctuating";
-    job.progress = 0.94;
+    job.progress = Math.max(Number(job.progress)||0,0.97);
     try {
       const result = await applyNlpPunctuation(words, job.speechLanguage || speechLanguage(), {
         signal: controller.signal,
         onProgress: ({ completed, total }) => {
-          if (job.state !== "cancelled") job.progress = 0.94 + 0.045 * (Number(completed) / Math.max(1, Number(total)));
+          if (job.state !== "cancelled") job.progress = 0.97 + 0.025 * (Number(completed) / Math.max(1, Number(total)));
         },
       });
       if (job.state === "cancelled") return;
@@ -2702,7 +2818,7 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
         aiPunctuationWarning = "Antigravity 当前不可用；本次已回退规则断句。";
       }
     } catch (error) {
-      if (job.state === "cancelled" || error?.name === "AbortError" || error?.message === "cancelled") return;
+      if (job.state === "cancelled") return;
       aiPunctuationWarning = String(error?.message || error).slice(0, 240);
       logSpeechJob(job, "nlp-punctuation-fallback", { reason: aiPunctuationWarning });
     } finally {
@@ -2726,6 +2842,7 @@ async function finalizeAutoCaptionAnalysis(job, segments, duration, captionLines
   job.result = {
     transcript: words.map((word) => word.display).join(" ").replace(/\s+([，。！？、；：,.!?;:])/gu, "$1"),
     recognizedTranscript: recognizedWords.map((word) => word.display).join(" ").replace(/\s+([，。！？、；：,.!?;:])/gu, "$1"),
+    transcriptionWarning,
     words,
     ...(aligned || {}),
     segments: unique,

@@ -1,8 +1,23 @@
 export function exportSpeed(config = {}) {
   const rate = Number(config.exportSpeed ?? 1);
-  if (!Number.isFinite(rate) || (rate !== 1 && (rate < 1.1 || rate > 2)))
-    throw new Error('导出倍速须为原速，或 1.1～2.0 之间的数值。');
+  if (!Number.isFinite(rate) || rate <= 0)
+    throw new Error('导出倍速必须是大于 0 的有效数值。');
   return rate;
+}
+
+function atempoChain(rate) {
+  let remaining = rate;
+  const factors = [];
+  while (remaining > 2) {
+    factors.push(2);
+    remaining /= 2;
+  }
+  while (remaining < 0.5) {
+    factors.push(0.5);
+    remaining *= 2;
+  }
+  factors.push(remaining);
+  return factors.map((factor) => `atempo=${factor}`).join(',');
 }
 
 // Retime the completed composition so captions, overlays and the mixed audio
@@ -18,7 +33,7 @@ export function applyExportSpeed(built, config) {
     result.videoLabel = '[speedv]';
   }
   if (built.audioLabel) {
-    filters.push(`${built.audioLabel}atempo=${rate},apad,atrim=duration=${result.duration},asetpts=PTS-STARTPTS[speeda]`);
+    filters.push(`${built.audioLabel}${atempoChain(rate)},apad,atrim=duration=${result.duration},asetpts=PTS-STARTPTS[speeda]`);
     result.audioLabel = '[speeda]';
   }
   result.graph = filters.join(';');

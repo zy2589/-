@@ -1,9 +1,184 @@
 let openProjectTabs = [];
 let projectTabSwitchBusy = false;
 let openTabsMatchBusy = false;
+let openTabsMatchPreparing = false;
 let openTabsExportBusy = false;
 const openProjectBackgroundExportJobs = window.openProjectBackgroundExportJobs || new Map();
 window.openProjectBackgroundExportJobs = openProjectBackgroundExportJobs;
+const openProjectBackgroundMatchJobs = window.openProjectBackgroundMatchJobs || new Map();
+window.openProjectBackgroundMatchJobs = openProjectBackgroundMatchJobs;
+
+function cloneProjectMatchData(data) {
+  try { return structuredClone(data || {}); }
+  catch { return JSON.parse(JSON.stringify(data || {})); }
+}
+
+function withIsolatedProjectMatchState(projectData, callback) {
+  const activeState = { ...state };
+  const data = cloneProjectMatchData(projectData);
+  for (const key of Object.keys(state)) delete state[key];
+  Object.assign(state, data, {
+    videoLayers: data.videoLayers || [],
+    libraryAssets: data.libraryAssets || [],
+    hiddenLibraryPaths: data.hiddenLibraryPaths || [],
+    audioAssets: data.audioAssets || [],
+    images: data.images || [],
+    titles: data.titles || [],
+    captions: data.captions || [],
+    reviewCaptions: data.reviewCaptions || [],
+    issues: data.issues || [],
+    matchIssues: data.matchIssues || data.issues || [],
+    removals: data.removals || [],
+    manualCuts: data.manualCuts || [],
+    audioCuts: data.audioCuts || [],
+    mainAudioRemovals: data.mainAudioRemovals || data.removals || [],
+    mainAudioManualCuts: data.mainAudioManualCuts || data.manualCuts || [],
+    mainVideoClipOffsets: data.mainVideoClipOffsets || {},
+    mainAudioClipOffsets: data.mainAudioClipOffsets || {},
+    mainAudioTrackMap: data.mainAudioTrackMap || {},
+    trackLocks: data.trackLocks || {},
+    trackSyncLocks: data.trackSyncLocks || {},
+    captionLines: data.captionLines || 1,
+    captionStyle: data.captionStyle || {},
+    captionTransform: data.captionTransform || { scale: 1, width: Number(data.width) || 1080 },
+    audio: { speed: 1, ...(data.audio || {}) },
+    avLinked: data.avLinked !== false,
+    sourceDuration: Number(data.sourceDuration || 0),
+    width: Number(data.width || 1080),
+    height: Number(data.height || 1920),
+    naturalCaptionPunctuation: typeof window.__captionWorkflowPreferences?.naturalCaptionPunctuation === 'boolean'
+      ? window.__captionWorkflowPreferences.naturalCaptionPunctuation
+      : data.naturalCaptionPunctuation !== false,
+  });
+  try {
+    return callback();
+  } finally {
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, activeState);
+  }
+}
+
+function backgroundMatchMediaSignature(items = []) {
+  return (items || []).map(item => [
+    item.id || '', item.path || '', item.sourceMediaId || '', item.trackId || '',
+    Number(item.start || 0), Number(item.end || 0), Number(item.sourceStart || 0),
+    Number(item.sourceEnd || 0), Number(item.playbackRate || 0),
+  ]);
+}
+
+function backgroundMatchContextSignature(data = {}) {
+  const workflowPunctuation = window.__captionWorkflowPreferences?.naturalCaptionPunctuation;
+  return JSON.stringify({
+    script: String(data.script || data.autoCaptionScript || '').trim(),
+    manuscriptLanguage: String(data.manuscriptLanguage || 'en'),
+    video: [data.video?.path || '', Number(data.sourceDuration || 0)],
+    timeline: [data.avLinked, data.audio?.speed, data.removals, data.manualCuts,
+      data.mainAudioRemovals, data.mainAudioManualCuts, data.audioCuts,
+      data.mainTimelineOffset, data.mainAudioTimelineOffset,
+      data.mainVideoClipOffsets, data.mainAudioClipOffsets,
+      backgroundMatchMediaSignature(data.videoLayers),
+      backgroundMatchMediaSignature(data.audioAssets)],
+    captions: [data.captions || [], data.autoTranscript || null,
+      data.reviewCaptions || [], data.issues || [], data.matchIssues || []],
+    settings: [data.captionLines,
+      typeof workflowPunctuation === 'boolean' ? workflowPunctuation : data.naturalCaptionPunctuation,
+      data.captionStyle,
+      data.captionTransform, data.width, data.height, data.trackLocks, data.trackSyncLocks],
+  });
+}
+
+const backgroundMatchSavedFields = [
+  'recognizedText', 'recognizedTextCleared', 'issues', 'matchIssues',
+  'alignmentOperations', 'alignmentDuration', 'captions', 'autoTranscript', 'reviewCaptions',
+];
+
+function mergeBackgroundMatchResult(projectData, result, groupedCaptions, sourceClips) {
+  return withIsolatedProjectMatchState(projectData, () => {
+    state.recognizedText = result.transcript || '';
+    state.recognizedTextCleared = false;
+    const targetTrack = state.autoTranscript?.trackId || 'caption';
+    const targetCaptions = state.captions.filter(caption => (caption.trackId || 'caption') === targetTrack);
+    const deletedSources = targetCaptions.length ? state.autoTranscript?.deletedSources || [] : [];
+    const otherCaptions = state.captions.filter(caption => (caption.trackId || 'caption') !== targetTrack);
+    const otherReviews = state.reviewCaptions.filter(review => review.captionTrackId && review.captionTrackId !== targetTrack);
+    const otherReviewIds = new Set(otherReviews.map(review => review.issueId || review.id));
+    const otherIssues = (state.issues || []).filter(issue => otherReviewIds.has(issue.id));
+    state.issues = [...otherIssues, ...(result.issues || [])];
+    state.matchIssues = (result.issues || []).map(issue => ({ ...issue }));
+    state.alignmentOperations = result.operations || [];
+    state.alignmentDuration = Number(result.outputDuration || state.sourceDuration || 0);
+    const reconciliation = reconcileCaptionAdditions(
+      bindMatchedCaptionSources(groupedCaptions, sourceClips),
+      targetCaptions,
+      state.autoTranscript?.additionBaseline || [],
+      state.autoTranscript?.editBaseline || [],
+      deletedSources,
+    );
+    const binding = bindGeneratedTranscript(reconciliation.captions, targetTrack);
+    state.captions = [...otherCaptions, ...reconciliation.captions];
+    state.autoTranscript = {
+      ...binding,
+      deletedSources,
+      additionBaseline: reconciliation.baseline,
+      editBaseline: reconciliation.editBaseline,
+      trackId: state.autoTranscript?.trackId || 'caption',
+      text: state.recognizedText,
+      sourcePath: state.video.path,
+      sourceSegments: result.sourceSegments || [],
+      scriptAssisted: true,
+      panelOpen: true,
+    };
+    state.reviewCaptions = (result.reviewCaptions || []).filter(review =>
+      ['missing', 'mismatch', 'repeat'].includes(review.type),
+    ).filter(review => !reconciliation.resolvedIssueIds.has(review.issueId || review.id));
+    state.reviewCaptions = [...otherReviews, ...bindMatchedReviewSources(state.reviewCaptions, sourceClips)
+      .map(review => ({ ...review, transcriptId: binding.id, captionTrackId: state.autoTranscript.trackId }))];
+    state.issues = state.issues.filter(issue => !reconciliation.resolvedIssueIds.has(issue.id));
+    state.matchIssues = state.matchIssues.filter(issue => !reconciliation.resolvedIssueIds.has(issue.id));
+    return Object.fromEntries(backgroundMatchSavedFields.map(key => [key, cloneProjectMatchData(state[key])]));
+  });
+}
+
+async function readOpenProjectMatchData(projectId) {
+  if (state.editorActive && state.projectId === projectId) {
+    await flushAutoSave();
+    return { id: projectId, name: state.projectName, data: projectData() };
+  }
+  return nativeCall('loadProject', projectId);
+}
+
+async function applyBackgroundMatchResult(job, result) {
+  const beforeGrouping = await readOpenProjectMatchData(job.id);
+  const beforeData = beforeGrouping?.data || beforeGrouping || {};
+  if (backgroundMatchContextSignature(beforeData) !== job.contextSignature)
+    return { state: 'stale', name: job.name };
+  let groupedCaptions = result.captions || [];
+  if (groupedCaptions.length) {
+    try {
+      const layout = withIsolatedProjectMatchState(beforeData, () => captionLayoutPayload(beforeData.captionLines));
+      groupedCaptions = unwrap(await window.native.regroupCaptions({ captions: groupedCaptions, ...layout })) || groupedCaptions;
+    } catch { /* Keep the analysis captions if grouping is unavailable. */ }
+  }
+  const latestRecord = await readOpenProjectMatchData(job.id);
+  const latestData = latestRecord?.data || latestRecord || {};
+  if (backgroundMatchContextSignature(latestData) !== job.contextSignature)
+    return { state: 'stale', name: job.name };
+  const updates = mergeBackgroundMatchResult(latestData, result, groupedCaptions, job.sourceClips);
+  const savedData = { ...latestData, ...updates };
+  await nativeCall('saveProjectSnapshot', {
+    projectId: job.id,
+    projectName: latestRecord?.name || job.name,
+    data: savedData,
+  });
+  if (state.editorActive && state.projectId === job.id &&
+      backgroundMatchContextSignature(projectData()) === job.contextSignature) {
+    snapshot();
+    Object.assign(state, updates);
+    renderAll();
+    queueAutosave();
+  }
+  return { state: 'completed', name: job.name };
+}
 
 function renderOpenProjectTabs() {
   const bar = $('openProjectTabs');
@@ -33,7 +208,7 @@ function renderOpenProjectTabs() {
     select.setAttribute('role', 'tab');
     select.setAttribute('aria-selected', String(active));
     select.title = project.name;
-    select.disabled = projectTabSwitchBusy || openTabsMatchBusy || openTabsExportBusy;
+    select.disabled = projectTabSwitchBusy || openTabsExportBusy || (openTabsMatchBusy && openTabsMatchPreparing);
     const name = document.createElement('span');
     name.className = 'project-tab-name';
     name.textContent = project.name || '未命名工程';
@@ -45,7 +220,7 @@ function renderOpenProjectTabs() {
     close.textContent = '×';
     close.title = '关闭标签（不会删除工程）';
     close.setAttribute('aria-label', `关闭工程标签：${project.name || '未命名工程'}`);
-    close.disabled = projectTabSwitchBusy || openTabsMatchBusy || openTabsExportBusy;
+    close.disabled = projectTabSwitchBusy || openTabsExportBusy || openProjectBackgroundMatchJobs.has(project.id);
     close.onclick = event => {
       event.preventDefault();
       event.stopPropagation();
@@ -103,7 +278,7 @@ function syncOpenProjectTab(id, name) {
 }
 
 async function activateOpenProjectTab(id, { allowBatch = false } = {}) {
-  if ((openTabsMatchBusy || openTabsExportBusy) && !allowBatch) return;
+  if ((openTabsExportBusy || (openTabsMatchBusy && openTabsMatchPreparing)) && !allowBatch) return;
   if (!id || id === state.projectId || projectTabSwitchBusy) return;
   if (!openProjectTabs.some(project => project.id === id)) return;
   if (state.exportPreparing) {
@@ -134,9 +309,13 @@ async function activateOpenProjectTab(id, { allowBatch = false } = {}) {
 }
 
 async function closeOpenProjectTab(id) {
-  if (projectTabSwitchBusy || openTabsMatchBusy || openTabsExportBusy) return;
+  if (projectTabSwitchBusy || openTabsExportBusy) return;
   const index = openProjectTabs.findIndex(project => project.id === id);
   if (index < 0) return;
+  if (openProjectBackgroundMatchJobs.has(id)) {
+    toast('该工程正在后台匹配，完成前不能关闭它');
+    return;
+  }
   const isActive = state.editorActive && state.projectId === id;
   if ((state.exportPreparing && state.exportPreparingProjectId === id) ||
       (state.exportJobId && state.exportProjectId === id) ||
@@ -173,23 +352,144 @@ $('matchAllOpenProjects')?.addEventListener('click', async () => {
     return;
   }
   openTabsMatchBusy = true;
-  const originalProjectId = state.projectId;
+  openTabsMatchPreparing = true;
   const projectIds = openProjectTabs.map(project => project.id);
+  const button = $('matchAllOpenProjects');
+  const originalButtonText = button?.textContent || '所有打开工程一键匹配';
+  let skipped = 0;
+  let failed = 0;
+  let updated = 0;
+  for (const project of openProjectTabs) openProjectBackgroundMatchJobs.set(project.id, { state: 'preparing' });
   renderOpenProjectTabs();
   try {
-    for (const id of projectIds) {
-      if (!openProjectTabs.some(project => project.id === id)) continue;
-      if (state.projectId !== id) {
-        await activateOpenProjectTab(id, { allowBatch: true });
-        if (state.projectId !== id) continue;
+    if (button) button.textContent = '准备后台匹配…';
+    await flushAutoSave();
+    const records = await Promise.all(projectIds.map(async id => {
+      try { return { id, record: await nativeCall('loadProject', id) }; }
+      catch (error) { return { id, error }; }
+    }));
+    const currentProjectSnapshot = state.editorActive
+      ? { id: state.projectId, name: state.projectName, data: projectData() }
+      : null;
+    const candidates = [];
+    for (const { id, record, error } of records) {
+      if (error || !record) {
+        failed += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
       }
-      try { await matchScript(); } catch { /* Continue to the next open project. */ }
+      const sourceRecord = currentProjectSnapshot?.id === id ? currentProjectSnapshot : record;
+      const data = cloneProjectMatchData(sourceRecord.data || sourceRecord);
+      data.projectId = record.id || data.projectId || id;
+      data.projectName = sourceRecord.name || record.name || data.projectName || openProjectTabs.find(project => project.id === id)?.name || '未命名工程';
+      const script = String(data.script || data.autoCaptionScript || '').trim();
+      if (!data.video?.path || !script) {
+        skipped += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
+      }
+      const locked = withIsolatedProjectMatchState(data, () =>
+        !!data.autoTranscript?.trackId && isTrackLocked(data.autoTranscript.trackId),
+      );
+      if (locked) {
+        skipped += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
+      }
+      const sourceClips = withIsolatedProjectMatchState(data, () => manuscriptSourceClips());
+      if (!sourceClips.length) {
+        skipped += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
+      }
+      candidates.push({
+        id,
+        name: data.projectName,
+        data,
+        script,
+        sourceClips,
+        contextSignature: backgroundMatchContextSignature(data),
+      });
     }
+    if (!candidates.length) {
+      toast(`没有工程可以匹配：${skipped} 个跳过，${failed} 个读取失败`);
+      return;
+    }
+    const model = unwrap(await window.native.modelStatus());
+    if (!model.ready && !model.installed) {
+      const preferred = model.preferredEngine || model.engine;
+      if (preferred === 'gemini') throw new Error('请保存 Gemini API Key，或配置 Vertex Key / 服务账号');
+      if (preferred === 'deepgram') throw new Error('请先保存 Deepgram API Key');
+      if (preferred === 'local') throw new Error('请先下载当前选的本地 Whisper 模型');
+      throw new Error('请先保存 Groq API Key，或把听写改成本地 / Deepgram / Gemini');
+    }
+    const started = await Promise.all(candidates.map(async job => {
+      try {
+        const { jobId } = unwrap(await window.native.startScriptAnalysis({
+          inputPath: job.data.video.path,
+          duration: job.data.sourceDuration,
+          script: job.script,
+          scriptLanguage: job.data.manuscriptLanguage || '',
+          removals: [],
+          sourceClips: job.sourceClips,
+          alignmentOnly: false,
+          forceRecognition: false,
+          captionLines: job.data.captionLines || 1,
+          naturalPunctuation: typeof window.__captionWorkflowPreferences?.naturalCaptionPunctuation === 'boolean'
+            ? window.__captionWorkflowPreferences.naturalCaptionPunctuation
+            : job.data.naturalCaptionPunctuation !== false,
+        }));
+        job.jobId = jobId;
+        openProjectBackgroundMatchJobs.set(job.id, { state: 'running', jobId });
+        return { job };
+      } catch (error) {
+        failed += 1;
+        openProjectBackgroundMatchJobs.delete(job.id);
+        return { job, error };
+      }
+    }));
+    const runningJobs = started.filter(item => item.jobId || item.job?.jobId).map(item => item.job);
+    openTabsMatchPreparing = false;
+    renderOpenProjectTabs();
+    if (button) button.textContent = `后台匹配 0/${runningJobs.length}`;
+    if (!runningJobs.length) {
+      toast(`后台匹配未能启动：${failed} 个失败，${skipped} 个跳过`);
+      return;
+    }
+    let finished = 0;
+    const results = await Promise.all(runningJobs.map(async job => {
+      try {
+        while (true) {
+          await new Promise(resolve => setTimeout(resolve, 600));
+          const status = unwrap(await window.native.scriptAnalysisStatus(job.jobId));
+          const marker = openProjectBackgroundMatchJobs.get(job.id);
+          if (marker) marker.progress = Number(status.progress || 0);
+          if (status.state === 'completed') return await applyBackgroundMatchResult(job, status.result || {});
+          if (status.state === 'failed') throw new Error(status.error || '匹配失败');
+          if (status.state === 'cancelled') throw new Error('匹配任务已取消');
+        }
+      } catch (error) {
+        return { state: 'failed', name: job.name, error: error.message || String(error) };
+      } finally {
+        finished += 1;
+        if (button) button.textContent = `后台匹配 ${finished}/${runningJobs.length}`;
+        openProjectBackgroundMatchJobs.delete(job.id);
+        renderOpenProjectTabs();
+      }
+    }));
+    updated = results.filter(result => result.state === 'completed').length;
+    skipped += results.filter(result => result.state === 'stale').length;
+    failed += results.filter(result => result.state === 'failed').length;
+    const details = results.filter(result => result.state === 'failed').slice(0, 2)
+      .map(result => `${result.name}：${result.error}`).join('；');
+    toast(`后台并行匹配完成：${updated} 个已更新，${skipped} 个跳过，${failed} 个失败${details ? `（${details}）` : ''}`);
+  } catch (error) {
+    toast(error.message || String(error));
   } finally {
-    if (originalProjectId && state.projectId !== originalProjectId && openProjectTabs.some(project => project.id === originalProjectId)) {
-      await activateOpenProjectTab(originalProjectId, { allowBatch: true });
-    }
+    openTabsMatchPreparing = false;
+    for (const id of projectIds) openProjectBackgroundMatchJobs.delete(id);
     openTabsMatchBusy = false;
+    if (button) button.textContent = originalButtonText;
     renderOpenProjectTabs();
   }
 });

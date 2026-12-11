@@ -374,6 +374,10 @@ function filterSpeechLanguageList(query, languages) {
         }
       }
       async function matchScript({alignmentOnly = false, forceRecognition = false} = {}) {
+        if (window.openProjectBackgroundMatchJobs?.has(state.projectId)) {
+          toast("当前工程正在后台一键匹配，完成后再开始新的匹配");
+          return false;
+        }
         if (!state.video) {
           toast("请先导入视频");
           return false;

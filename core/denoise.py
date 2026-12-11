@@ -17,8 +17,9 @@ SAMPLE_RATE = 48_000
 CHUNK_FRAMES = 60 * SAMPLE_RATE
 CONTEXT_FRAMES = int(0.5 * SAMPLE_RATE)
 WARMUP_FRAMES = int(0.24 * SAMPLE_RATE)
-OPENING_PASSTHROUGH_FRAMES = int(0.8 * SAMPLE_RATE)
 OPENING_BLEND_FRAMES = int(0.12 * SAMPLE_RATE)
+OPENING_PROCESS_FRAMES = int(2.0 * SAMPLE_RATE)
+OPENING_ATTENUATION_LIMIT_DB = 12
 
 
 def _run(command: list[str], *, cwd: Path | None = None, cancel: threading.Event | None = None) -> str:
@@ -67,6 +68,66 @@ def _run(command: list[str], *, cwd: Path | None = None, cancel: threading.Event
 def _wave_info(path: Path) -> tuple[int, int, int]:
     with wave.open(str(path), "rb") as reader:
         return reader.getnchannels(), reader.getframerate(), reader.getnframes()
+
+
+def _denoise_opening(
+    channel_path: Path,
+    output_path: Path,
+    *,
+    opening_frames: int,
+    attenuation_db: int,
+    work: Path,
+    ffmpeg: Path,
+    denoiser: Path,
+    cancel: threading.Event | None = None,
+) -> Path:
+    """Denoise the opening with a gentle attenuation cap and model preroll."""
+    warmup_frames = min(WARMUP_FRAMES, opening_frames)
+    input_path = work / f"opening-input-{output_path.stem}.wav"
+    enhanced_dir = work / f"opening-enhanced-{output_path.stem}"
+    enhanced_dir.mkdir()
+    opening_filter = (
+        f"[0:a]atrim=start_sample=0:end_sample={warmup_frames},"
+        f"asetpts=PTS-STARTPTS[prefix];"
+        f"[0:a]atrim=start_sample=0:end_sample={opening_frames},"
+        f"asetpts=PTS-STARTPTS[body];"
+        f"[prefix][body]concat=n=2:v=0:a=1,"
+        f"apad=pad_len={WARMUP_FRAMES + CONTEXT_FRAMES}[padded]"
+    )
+    _run(
+        [
+            str(ffmpeg), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+            "-i", str(channel_path), "-filter_complex", opening_filter,
+            "-map", "[padded]", "-c:a", "pcm_s16le", str(input_path),
+        ], cancel=cancel,
+    )
+    _run(
+        [
+            str(denoiser), "--output-dir", str(enhanced_dir),
+            "--atten-lim-db", str(attenuation_db), str(input_path),
+        ], cwd=work, cancel=cancel,
+    )
+    enhanced = next(enhanced_dir.glob("*.wav"), None)
+    if enhanced is None or not enhanced.is_file():
+        raise RuntimeError("DeepFilterNet 开头降噪输出文件缺失")
+    enhanced_info = _wave_info(enhanced)
+    required_end = warmup_frames + opening_frames
+    if enhanced_info[:2] != (1, SAMPLE_RATE):
+        raise RuntimeError("DeepFilterNet 开头降噪输出格式异常")
+    missing_tail = max(0, required_end - enhanced_info[2])
+    if missing_tail > int(0.08 * SAMPLE_RATE):
+        raise RuntimeError("DeepFilterNet 开头降噪输出时长校验失败")
+    _run(
+        [
+            str(ffmpeg), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+            "-i", str(enhanced), "-af",
+            f"apad=whole_len={required_end},atrim=start_sample={warmup_frames}:end_sample={required_end},asetpts=PTS-STARTPTS",
+            "-c:a", "pcm_s16le", str(output_path),
+        ], cancel=cancel,
+    )
+    if _wave_info(output_path) != (1, SAMPLE_RATE, opening_frames):
+        raise RuntimeError("DeepFilterNet 开头降噪音轨帧数异常")
+    return output_path
 
 
 def _is_attached_picture(stream: dict) -> bool:
@@ -147,8 +208,8 @@ def denoise_video(
     mux_sample_rate = max(8_000, int(output_sample_rate or SAMPLE_RATE))
     strength = max(0, min(100, int(strength_percent))) / 100.0
     # Keep the existing strength control on the model itself. Only the opening
-    # is protected with source audio; blending dry and wet across the full track
-    # can make speech sound phasey or hollow.
+            # is protected with source audio; blending dry and wet across the full track
+            # can make speech sound phasey or hollow.
     attenuation_db = round(10.0 + 90.0 * strength)
     final_suffix = video.suffix.lower()
     if final_suffix not in {".mp4", ".m4v", ".mov", ".mkv", ".webm"}:
@@ -299,7 +360,50 @@ def denoise_video(
             )
             if _wave_info(full_channel) != (1, SAMPLE_RATE, total_frames):
                 raise RuntimeError("降噪开头预热音轨帧数异常，未替换原视频")
-            clean_channels.append(full_channel)
+            # Never pass the raw opening through untouched: that leaves its
+            # background noise audible. Reprocess the first two seconds with a
+            # lower attenuation ceiling (and without post-filtering), so quiet
+            # speech is protected while the noise is still reduced. Then blend
+            # smoothly into the requested full-strength result.
+            opening_frames = min(total_frames, OPENING_PROCESS_FRAMES)
+            opening_channel = work / f"opening-clean-{channel}.wav"
+            _denoise_opening(
+                channel_path,
+                opening_channel,
+                opening_frames=opening_frames,
+                attenuation_db=min(attenuation_db, OPENING_ATTENUATION_LIMIT_DB),
+                work=work,
+                ffmpeg=ffmpeg,
+                denoiser=denoiser,
+                cancel=cancel,
+            )
+            protected_channel = work / f"full-protected-{channel}.wav"
+            if opening_frames == total_frames:
+                # Very short clips may consist entirely of the opening word;
+                # keep that word processed with the gentler attenuation cap.
+                shutil.copy2(opening_channel, protected_channel)
+            else:
+                blend_frames = min(OPENING_BLEND_FRAMES, opening_frames)
+                blend_start = opening_frames - blend_frames
+                blend_start_seconds = blend_start / SAMPLE_RATE
+                blend_duration = blend_frames / SAMPLE_RATE
+                transition_filter = (
+                    f"[0:a]afade=t=out:st={blend_start_seconds:.6f}:d={blend_duration:.6f}[opening];"
+                    f"[1:a]afade=t=in:st={blend_start_seconds:.6f}:d={blend_duration:.6f}[full];"
+                    f"[opening][full]amix=inputs=2:duration=longest:normalize=0,"
+                    f"atrim=end_sample={total_frames},asetpts=PTS-STARTPTS[out]"
+                )
+                _run(
+                    [
+                        str(ffmpeg), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+                        "-i", str(opening_channel), "-i", str(full_channel),
+                        "-filter_complex", transition_filter, "-map", "[out]",
+                        "-c:a", "pcm_s16le", str(protected_channel),
+                    ], cancel=cancel,
+                )
+                if _wave_info(protected_channel) != (1, SAMPLE_RATE, total_frames):
+                    raise RuntimeError("开头降噪过渡音轨帧数异常，未替换原视频")
+            clean_channels.append(protected_channel)
 
         cleaned_audio = work / "cleaned.wav"
         if actual_channels == 1:
@@ -315,35 +419,6 @@ def denoise_video(
             )
         if _wave_info(cleaned_audio) != (actual_channels, SAMPLE_RATE, total_frames):
             raise RuntimeError("降噪音轨与原音轨帧数不一致，未替换原视频")
-
-        # Preserve the original only while DeepFilterNet settles, then fade to
-        # the processed track. A whole-track dry/wet mix can sound hollow.
-        opening_frames = min(total_frames, OPENING_PASSTHROUGH_FRAMES)
-        blend_frames = min(OPENING_BLEND_FRAMES, total_frames - opening_frames)
-        if blend_frames > 0:
-            protected_audio = work / "protected-cleaned.wav"
-            opening_start = opening_frames / SAMPLE_RATE
-            blend_duration = blend_frames / SAMPLE_RATE
-            opening_filter = (
-                f"[0:a]afade=t=out:st={opening_start:.6f}:d={blend_duration:.6f}[original];"
-                f"[1:a]afade=t=in:st={opening_start:.6f}:d={blend_duration:.6f}[denoised];"
-                f"[original][denoised]amix=inputs=2:duration=longest:normalize=0,"
-                f"apad,atrim=end_sample={total_frames},asetpts=PTS-STARTPTS[out]"
-            )
-            _run(
-                [
-                    str(ffmpeg), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
-                    "-i", str(normalized), "-i", str(cleaned_audio),
-                    "-filter_complex", opening_filter, "-map", "[out]",
-                    "-c:a", "pcm_s16le", str(protected_audio),
-                ], cancel=cancel,
-            )
-            if _wave_info(protected_audio) != (actual_channels, SAMPLE_RATE, total_frames):
-                raise RuntimeError("降噪开头保护音轨帧数异常，未替换原视频")
-            os.replace(protected_audio, cleaned_audio)
-        elif opening_frames == total_frames:
-            # Very short clips may contain only the first spoken word.
-            shutil.copy2(normalized, cleaned_audio)
 
         staged = work / f"final{final_suffix}"
         audio_codec = "libopus" if final_suffix == ".webm" else "aac"

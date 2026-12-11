@@ -88,7 +88,7 @@ function rowsFromCompletion(raw) {
 }
 
 export function leadTemplateTranslationPrompt(lines, targetLanguage) {
-  const target = TARGET_LANGUAGES[targetLanguage];
+  const target = TARGET_LANGUAGES[targetLanguage] || String(targetLanguage || "").trim();
   if (!target) throw new Error("不支持这个模板语言。");
   return {
     system: [
@@ -105,12 +105,13 @@ export function leadTemplateTranslationPrompt(lines, targetLanguage) {
 }
 
 export async function translateLeadTemplate(
-  { lines = [], targetLanguage = "fr" } = {},
+  { lines = [], targetLanguage = "fr", targetLanguageName = "" } = {},
   complete = completeGeminiReview,
 ) {
-  const target = String(targetLanguage || "");
-  if (!TARGET_LANGUAGES[target]) throw new Error("不支持这个模板语言。");
-  if (target === "en") return { lines: (lines || []).map((line) => ({ ...line })) };
+  const targetCode = String(targetLanguage || "");
+  const target = String(targetLanguageName || TARGET_LANGUAGES[targetCode] || "").trim();
+  if (!target) throw new Error("不支持这个模板语言。");
+  if (targetCode === "en") return { lines: (lines || []).map((line) => ({ ...line })) };
   if (!reviewReady())
     throw new Error("请先在剪辑助手的“纠正设置”中配置 Gemini、Vertex 或 Antigravity，再转换引流文案。");
 

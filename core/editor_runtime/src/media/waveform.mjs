@@ -20,6 +20,7 @@ export async function extractAudioSamples(
   sampleRate = 8000,
   lowPriority = false,
   channels = 1,
+  options = {},
 ) {
   const bytes = await run(mediaBinary("ffmpeg"), [
     "-hide_banner",
@@ -36,7 +37,7 @@ export async function extractAudioSamples(
     "-f",
     "f32le",
     "pipe:1",
-  ], { lowPriority });
+  ], { lowPriority, ...options });
   return new Float32Array(
     bytes.buffer,
     bytes.byteOffset,
@@ -44,8 +45,8 @@ export async function extractAudioSamples(
   );
 }
 
-export async function analyzeWaveform(inputPath, points = 1800) {
-  const samples = await extractAudioSamples(inputPath, 6000, true, 2);
+export async function analyzeWaveform(inputPath, points = 1800, options = {}) {
+  const samples = await extractAudioSamples(inputPath, 6000, true, 2, options);
   return waveformChannelPeaks(
     samples,
     Math.max(600, Math.min(180000, Number(points) || 1800)),

@@ -26,7 +26,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from app_settings import PALETTES, apply_appearance, read_settings, update_settings, settings_location, seed_user_data, rebase_local_fonts, sync_appearance, canva_page_cache_fallback_path
 from desktop_ui import icon_button, icon_menu, DarkPopupMenu, add_theme_menu, set_window_icon, ToolTip, bind_scale_wheel
-from template_translation import DEFAULT_LANGUAGE, LANGUAGES, LANGUAGE_CODES
+from template_translation import DEFAULT_LANGUAGE, LANGUAGES, language_code_for_name
 from core.media_runtime import media_binary
 
 _drive_guard = threading.Lock()
@@ -1323,6 +1323,7 @@ class App:
         self.title_background_ranges=[];self.title_effects=[]
         self.title_last_values=[];self.title_selection_ranges=[];self.title_manual_lines=[]
         self.phone_vars=[];self.phone_source_numbers=[];self.original_phone_values=[];self.auto_phone_values=[]
+        self.phone_format_sync_after=None
         self.background_vars=[];self.background_checks=[];self.progress_labels=[];self.input_entries=[];self.title_layout_picks=[]
         self.script_entries=[]
         self.title_preview_popup=None;self.title_preview_image_label=None;self.title_preview_heading=None
@@ -1633,12 +1634,12 @@ class App:
         link_entry.grid(row=grid_row+1,column=6,sticky='ew',padx=3,pady=4)
         link_entry.bind('<<Paste>>',lambda event,i=index:self.paste_column_values(event,i,'link'),add='+')
         ToolTip(link_entry,'可粘贴多个视频链接；同一行内的链接分别下载到同一人名-视频名称文件夹。直接从 Google 表格复制时会读取单元格里的真实链接地址。')
-        page_entry=ttk.Combobox(row,textvariable=language,values=list(LANGUAGES),state='readonly',width=8,style='Cell.TEntry')
+        page_entry=ttk.Combobox(row,textvariable=language,values=list(LANGUAGES),state='normal',width=8,style='Cell.TCombobox')
         page_entry.grid(row=grid_row+1,column=7,sticky='ew',padx=3,pady=4)
         page_entry.bind('<<ComboboxSelected>>',lambda _,i=index:self.preview_page(i))
         denoise_pick=ttk.Combobox(row,textvariable=denoise,
                                   values=['全局']+[f'{value}%' for value in range(0,101)],
-                                  state='readonly',width=5,style='Cell.TEntry')
+                                  state='readonly',width=5,style='Cell.TCombobox')
         denoise_pick.grid(row=grid_row+1,column=8,sticky='ew',padx=3,pady=4)
         self.denoise_picks.append(denoise_pick)
         ToolTip(denoise_pick, '该行只覆盖降噪强度；剪辑页和下载区统一使用 DeepFilterNet。')
@@ -1672,8 +1673,9 @@ class App:
         # Changing the selected template language must not fill the row's phone field.
         language.trace_add('write',lambda *_,i=index:self.preview_page(i))
         phone.trace_add('write',lambda *_,i=index:self.refresh_title_preview(i))
-        ToolTip(phone_entry,'手动填写时用此号码替换模板号码；切换语种不会自动填入号码。留空仍使用模板原号码。')
-        ToolTip(page_entry,'选择本行引流模板语种。每种语言使用“引流模板”里保存的独立文案；还没有的语种可从英语模板复制后编辑。')
+        phone.trace_add('write',lambda *_:self.schedule_manual_phone_format_sync())
+        ToolTip(phone_entry,'手动填写时用此号码替换模板号码；切换语种不会自动填入号码。留空时仅导出标题，不导出下方整块引流文案。')
+        ToolTip(page_entry,'下拉选择完整语种列表，也可直接输入列表外的语言名称。每种语言使用“引流模板”中对应的独立文案；尚未建立模板时，请从英语模板复制后翻译并保存。')
         ToolTip(progress,lambda label=progress:label.cget('text'))
         if hasattr(self,'last_snapshot'):
             for variable in (name,title,link,page,language,phone,background,title_layout,denoise,create_project):
@@ -2983,6 +2985,24 @@ class App:
                 self.original_phone_values[index]=formatted
                 phone_var.set(formatted)
 
+    def schedule_manual_phone_format_sync(self):
+        """Apply a newly entered manual format after Tk finishes variable updates."""
+        if self.phone_format_sync_after is not None:
+            try:
+                self.root.after_cancel(self.phone_format_sync_after)
+            except tk.TclError:
+                pass
+        def apply_format():
+            self.phone_format_sync_after=None
+            try:
+                self._apply_manual_phone_format_to_detected()
+            except tk.TclError:
+                pass
+        try:
+            self.phone_format_sync_after=self.root.after(250,apply_format)
+        except tk.TclError:
+            self.phone_format_sync_after=None
+
     def load_matched_phone(self,index):
         from page_cache import read_pages,page_number_for_position,page_footer,format_phone_like
         try:
@@ -3079,7 +3099,7 @@ class App:
 
     def selected_template_language_code(self,index):
         language=self.language_vars[index].get().strip() or DEFAULT_LANGUAGE
-        return LANGUAGE_CODES.get(language,'en')
+        return language_code_for_name(language)
 
     def start(self, retry_keys=None):
         if not self.rows_ready:
@@ -3109,9 +3129,9 @@ class App:
                 position = page.get().strip() or '1'
                 try:
                     language=self.language_vars[index].get().strip() or DEFAULT_LANGUAGE
-                    if language not in LANGUAGE_CODES:
-                        raise ValueError(f'第 {index+1} 行：不支持“{language}”语种。')
-                    target_language=LANGUAGE_CODES[language]
+                    target_language=language_code_for_name(language)
+                    if not target_language:
+                        raise ValueError(f'第 {index+1} 行：请填写语言名称。')
                     source_number = page_number_for_position(cached_pages, position, target_language)
                     _, old_phone = page_footer(cached_pages[source_number])
                     template_theme=self.theme.get()

@@ -8,6 +8,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from app_settings import canva_page_cache_fallback_path, global_template_fallback_path
+from template_translation import LANGUAGE_CODES, CUSTOM_LANGUAGE_PREFIX
 
 
 def english_brackets(text):
@@ -82,25 +83,37 @@ def _format_nanp_phone(text, region='US', country_code_hint=1):
         return ''
 
 
-def format_phone(text):
-    clean=english_brackets(extract_phone_input(text) or _fallback_phone_candidate(text))
-    if not clean:return ''
+def _canonical_phone(text, region='US', country_code_hint=None):
+    clean=english_brackets(str(text or '').strip())
+    if not clean:return '',None
     clean=re.sub(r'[ \t]+',' ',clean)
-    if not clean.startswith('+'):
-        clean='+'+clean
-    # Normalize an already international +1 number, but never invent a
-    # country code for an entry that only needs the leading plus sign.
-    nanp_phone=_format_nanp_phone(clean) if clean.startswith('+1') else ''
-    if nanp_phone:return english_brackets(nanp_phone)
-    if '(' in clean or ')' in clean:
-        clean=re.sub(r'[ \t]*([()])[ \t]*',r'\1',clean)
-        return english_brackets(re.sub(r'[ \t]*-[ \t]*','-',clean))
+    # A pasted international number may have lost its country code while
+    # retaining the leading plus and area-code parentheses. Use the row's
+    # existing country as context for this malformed-but-common form.
+    if country_code_hint == 1 and re.match(r'^\+\s*\(', clean):
+        clean=re.sub(r'^\+\s*','+1',clean,count=1)
     try:
-        parsed=phonenumbers.parse(clean,None)
-        output=phonenumbers.format_number(parsed,phonenumbers.PhoneNumberFormat.INTERNATIONAL)
-        if phonenumbers.is_possible_number(parsed) and re.sub(r'\D','',output)==re.sub(r'\D','',clean):return english_brackets(output)
-    except phonenumbers.NumberParseException:pass
-    return english_brackets(clean)
+        parsed=phonenumbers.parse(clean,None if clean.startswith('+') else (region or 'US'))
+        if phonenumbers.is_possible_number(parsed):
+            if parsed.country_code == 1:
+                return english_brackets(_format_nanp_phone(clean,region,country_code_hint or 1)),parsed
+            output=phonenumbers.format_number(parsed,phonenumbers.PhoneNumberFormat.INTERNATIONAL)
+            if output.startswith('+'):
+                return english_brackets(output),parsed
+    except phonenumbers.NumberParseException:
+        pass
+    # Preserve the entered digits when the country parser cannot validate the
+    # value, while still applying the requested leading-plus/ASCII punctuation.
+    fallback=re.sub(r'[ \t]*([()])[ \t]*',r'\1',clean)
+    fallback=re.sub(r'[ \t]*-[ \t]*','-',fallback)
+    if not fallback.startswith('+'):
+        fallback='+'+fallback
+    return english_brackets(fallback),None
+
+
+def format_phone(text):
+    clean=extract_phone_input(text,'US') or _fallback_phone_candidate(text)
+    return _canonical_phone(clean,'US',1)[0]
 
 
 def template_footer_with_phone(text, phone, previous_phone=''):
@@ -121,35 +134,40 @@ def template_footer_with_phone(text, phone, previous_phone=''):
 
 
 def format_phone_like(existing,text,prefer_existing_format=False):
-    """Add a leading plus and preserve entered digits, optionally using an exemplar's grouping."""
+    """Format a detected phone in the row's established country/grouping style."""
     existing=english_brackets(str(existing or '').strip())
     region='US'
+    old_number=None
     try:
         old_number=phonenumbers.parse(existing,None)
         region=phonenumbers.region_code_for_number(old_number) or region
     except phonenumbers.NumberParseException:
         pass
+    country_code_hint=(getattr(old_number,'country_code',0) or
+                       phonenumbers.country_code_for_region(region) or 1)
     raw_text = text
     text=extract_phone_input(raw_text,region) or _fallback_phone_candidate(raw_text)
     if not text:return ''
-    if text and not text.startswith('+'):
-        text='+'+text
-    old_digits=re.sub(r'\D','',existing);new_digits=re.sub(r'\D','',text)
-    same_country=False
+    formatted,new_number=_canonical_phone(text,region,country_code_hint)
+    old_digits=re.sub(r'\D','',existing)
+    new_digits=re.sub(r'\D','',formatted)
     try:
-        old_parsed=phonenumbers.parse(existing,None)
-        new_parsed=phonenumbers.parse(text,None)
-        same_country=old_parsed.country_code==new_parsed.country_code
-    except phonenumbers.NumberParseException:pass
-    if same_country and len(old_digits)==len(new_digits) and new_digits:
-        # Keep grouping supplied by the user by default. Auto-detected values
-        # can request the user's exemplar format even when the source has its
-        # own spaces, parentheses, or hyphens.
-        if not prefer_existing_format and any(char in text for char in ' ()-'):
-            return english_brackets(re.sub(r'\s+', ' ', text).strip())
+        old_parsed=old_number or phonenumbers.parse(existing,None)
+    except phonenumbers.NumberParseException:
+        old_parsed=None
+    if (old_parsed and new_number and old_parsed.country_code==new_number.country_code
+            and len(old_digits)==len(new_digits) and new_digits):
+        # NANP has a project-wide canonical form, regardless of the spelling
+        # returned by OCR: +1(AAA)BBB-CCCC. Other countries retain the row's
+        # established separators, while replacing only the digits.
+        if new_number.country_code == 1:
+            return english_brackets(_format_nanp_phone(formatted,region,1))
         digits=iter(new_digits)
-        return english_brackets(''.join(next(digits) if char.isdigit() else char for char in existing))
-    return english_brackets(re.sub(r'\s+', ' ', text).strip())
+        result=''.join(next(digits) if char.isdigit() else char for char in existing)
+        if not result.startswith('+'):
+            result='+'+result
+        return english_brackets(result)
+    return english_brackets(formatted)
 
 
 def normalize_contacts(text):
@@ -364,14 +382,11 @@ def page_number_for_position(pages, position, language_code='en'):
                        if not pages[number].get('template_language')), None)
         if source is not None:
             return source
-    language_names = {
-        'fr': '法语', 'es': '西班牙语', 'pt': '葡萄牙语', 'de': '德语',
-        'it': '意大利语', 'nl': '荷兰语', 'ar': '阿拉伯语', 'ja': '日语',
-        'ko': '韩语', 'hi': '印地语', 'id': '印度尼西亚语', 'vi': '越南语',
-        'th': '泰语', 'fil': '菲律宾语', 'ru': '俄语', 'zh-Hans': '简体中文',
-        'zh-Hant': '繁体中文',
-    }
-    raise ValueError(f'还没有{language_names.get(language_code, language_code)}引流模板。请先在“引流模板”中从英语模板复制新建。')
+    language_names = {code: name for name, code in LANGUAGE_CODES.items()}
+    language_name = language_names.get(language_code)
+    if not language_name and language_code.startswith(CUSTOM_LANGUAGE_PREFIX):
+        language_name = language_code[len(CUSTOM_LANGUAGE_PREFIX):]
+    raise ValueError(f'还没有{language_name or language_code}引流模板。请先在“引流模板”中从英语模板复制新建。')
 
 
 def duplicate_language_template(path, source_number, language_code, language_name, style=None,
@@ -491,10 +506,10 @@ def page_design(pages, number, theme='白天', layout='自动', style=None, phon
                 raise ValueError('这一页没有可替换的联系电话，请先在页面资料里添加号码')
             footer = footer.replace(phone, replacement, 1)
             phone = replacement
-        elif phone:
-            footer = footer.replace(phone, '', 1)
-            footer = re.sub(r'[ \t]+(?=\n)|(?<=\n)[ \t]+', '', footer)
-            footer = re.sub(r'\n{2,}', '\n', footer).strip()
+        else:
+            # An explicit blank phone means the user wants a title-only card.
+            # Remove the complete lower CTA block, not just its phone line.
+            footer = ''
             phone = ''
     # Isolate CTA without changing its case or any other source wording.
     footer = re.sub(r'\s*(LINK IN MY BIO)', r'\n\1', footer)

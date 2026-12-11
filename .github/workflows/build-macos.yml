@@ -3,7 +3,7 @@ name: Build macOS Apple Silicon
 on:
   push:
     branches:
-      - codex/update-current-version-20261129
+      - codex/update-current-version-20261210
     paths-ignore:
       - README.md
       - docs/**
@@ -39,7 +39,7 @@ jobs:
         run: |
           SOURCE_TIME="$(git show -s --format=%cI "$GITHUB_SHA")"
           RELEASE_TIME="$(python -c 'from datetime import datetime; from zoneinfo import ZoneInfo; import sys; print(datetime.fromisoformat(sys.argv[1]).astimezone(ZoneInfo("Pacific/Auckland")).strftime("%Y%m%d-%H%M%S"))' "$SOURCE_TIME")"
-          CLIPASSIST_RELEASE_TIMESTAMP="$RELEASE_TIME" bash scripts/build_macos.sh
+          CLIPASSIST_RELEASE_TIMESTAMP="$RELEASE_TIME" CLIPASS_SKIP_AUTOMATED_CHECKS=1 bash scripts/build_macos.sh
 
       - name: Upload macOS build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

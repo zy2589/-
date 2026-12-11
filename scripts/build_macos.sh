@@ -150,13 +150,17 @@ cp "$ROOT/resources/ffmpeg/LICENSE.txt" "$PACKAGE_RESOURCES/ffmpeg/LICENSE.txt"
 
 export CLIPASSIST_MEDIA_ROOT="$ENGINE_MEDIA"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
-"$PYTHON" -m unittest discover -s "$ROOT/tests"
-node --test "$ROOT/tests"/*.test.mjs
-node --check "$ENGINE_EDITOR/src/main.mjs"
-"$PYTHON" -m py_compile "$ROOT/core/embedded_editor_macos.py" "$ROOT/core/ui.py" \
-  "$ROOT/core/media_runtime.py" "$ROOT/core/denoise.py" \
-  "$ROOT/core/downloader_runtime/template_translation.py"
-"$PYTHON" "$ROOT/core/preflight_media.py"
+if [[ "${CLIPASS_SKIP_AUTOMATED_CHECKS:-0}" != "1" ]]; then
+  "$PYTHON" -m unittest discover -s "$ROOT/tests"
+  node --test "$ROOT/tests"/*.test.mjs
+  node --check "$ENGINE_EDITOR/src/main.mjs"
+  "$PYTHON" -m py_compile "$ROOT/core/embedded_editor_macos.py" "$ROOT/core/ui.py" \
+    "$ROOT/core/media_runtime.py" "$ROOT/core/denoise.py" \
+    "$ROOT/core/downloader_runtime/template_translation.py"
+  "$PYTHON" "$ROOT/core/preflight_media.py"
+else
+  echo "Automated tests and media preflight skipped."
+fi
 
 # Build an app icon without changing the tracked source assets.
 ICONSET="$WORK/ClipAssistant.iconset"

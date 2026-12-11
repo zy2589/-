@@ -178,7 +178,9 @@
       .project-tab-strip[hidden],
       .project-tabs[hidden],
       .project-tab-scroll[hidden],
-      .export-progress-indicator[hidden] { display: none; }
+      .export-progress-indicator[hidden],
+      .topbar #exportAllOpenProjects[hidden],
+      .topbar #matchAllOpenProjects[hidden] { display: none; }
       .project-tab-scroll {
         width: 26px;
         height: 30px;
@@ -604,7 +606,7 @@
         gap: 3px;
         min-width: 0;
         max-width: 100%;
-        font-size: 11.5px;
+        font-size: 13.8px;
         line-height: 1.1;
         white-space: normal;
         overflow: hidden;
@@ -2189,7 +2191,7 @@ om: 1px solid var(--line);
 #autoCaptionPanel { box-sizing: border-box; width: 100%; max-width: 420px; margin-inline: auto; }
 #side-subtitle { box-sizing: border-box; width: 100%; max-width: none; margin: 0; }
 #side-subtitle, #side-subtitle * { box-sizing: border-box; }
-#side-subtitle > :not(.divider) { box-sizing: border-box; width: min(100%, 420px); max-width: 420px; margin-left: auto; margin-right: auto; }
+#side-subtitle > :not(.divider) { box-sizing: border-box; width: min(100%, 420px); max-width: 420px; margin-left: 0; margin-right: auto; }
 #side-subtitle > label.field { display: block; }
 #side-subtitle > .divider { width: auto; max-width: none; margin: 12px -12px; }
 .recognized-copy-actions { margin: -3px 0 12px; }
@@ -2883,7 +2885,7 @@ select option, select optgroup {
   position: relative;
   box-sizing: border-box;
   margin: 0;
-  padding: 0 0 8px;
+  padding: 0 0 5px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -2891,7 +2893,7 @@ select option, select optgroup {
 }
 .sidebody .presets .caption-preset-folder > summary {
   position: relative;
-  min-height: 38px;
+  min-height: 33px;
   padding: 0 4px;
   border: 0;
   border-radius: 0;
@@ -2909,7 +2911,10 @@ select option, select optgroup {
 }
 .sidebody .presets .caption-preset-folder > summary::after { bottom: 0; }
 .sidebody .presets .caption-preset-folder[open]::after { bottom: 0; }
-.sidebody .presets .caption-preset-folder > .preset-grid { padding: 7px 0 2px; }
+.sidebody .presets .caption-preset-folder > .preset-grid {
+  gap: 4px 6px;
+  padding: 4px 0 1px;
+}
 .sidebody .presets .preset,
 .sidebody .presets .preset:hover,
 .sidebody .presets .preset:focus-visible {
@@ -2920,6 +2925,14 @@ select option, select optgroup {
   transform: none;
   outline: 0;
 }
+.sidebody .presets .preset {
+  height: 56px;
+  padding: 2px;
+}
+.sidebody .presets .preset > .small {
+  margin-top: 2px;
+  font-size: 11px;
+}
 .sidebody .presets .preset .captionobject {
   display: inline-flex;
   flex-wrap: nowrap;
@@ -2928,12 +2941,12 @@ select option, select optgroup {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  height: 13px;
-  max-height: 13px;
+  height: 22px;
+  max-height: 22px;
   margin: 0;
   padding: 1px 1px !important;
-  font-size: 9px !important;
-  line-height: 1;
+  font-size: 13.2px !important;
+  line-height: 1.1;
   white-space: nowrap;
   overflow: hidden;
   overflow-wrap: normal;
@@ -2952,8 +2965,8 @@ select option, select optgroup {
   text-overflow: ellipsis;
 }
 .sidebody .presets .preset-custom {
-  height: 78px;
-  padding: 2px;
+  height: 62px;
+  padding: 1px 2px;
   align-items: stretch;
   justify-content: flex-start;
   gap: 0;
@@ -2964,17 +2977,63 @@ select option, select optgroup {
   right: auto;
   align-self: flex-end;
   flex: 0 0 22px;
-  min-height: 22px;
+  min-height: 20px;
+}
+.sidebody .presets .preset-custom .preset-actions button,
+.sidebody .presets .preset-custom .preset-actions .preset-del-btn {
+  position: static;
+  display: inline-flex;
+  box-sizing: border-box;
+  width: auto;
+  height: 19px;
+  min-width: 32px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
 }
 .sidebody .presets .preset-custom .captionobject {
   align-self: center;
-  flex: 0 0 13px;
-  margin-block: auto;
+  flex: 0 0 20px;
+  margin: 3px auto 0;
   animation: none !important;
   transform: none !important;
   opacity: 1 !important;
 }
-.sidebody .presets .preset-custom > .small { flex: 0 0 auto; margin-top: 2px; }
+.sidebody .presets .preset-custom > .small { flex: 0 0 auto; margin-top: 1px; font-size: 11px; }
+.sidebody .presets .preset-system {
+  height: 62px;
+  padding: 1px 2px;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+}
+.sidebody .presets .preset-system .preset-actions {
+  position: static;
+  top: auto;
+  right: auto;
+  align-self: flex-end;
+  flex: 0 0 22px;
+  min-height: 20px;
+}
+.sidebody .presets .preset-system .preset-actions button {
+  position: static;
+  display: inline-flex;
+  box-sizing: border-box;
+  width: auto;
+  height: 19px;
+  min-width: 32px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.sidebody .presets .preset-system .captionobject {
+  align-self: center;
+  flex: 0 0 20px;
+  margin: 3px auto 0;
+}
+.sidebody .presets .preset-system > .small { flex: 0 0 auto; margin-top: 1px; font-size: 11px; }
+.sidebody .presets .preset-restore-row { display: flex; justify-content: flex-end; margin: 5px 0 8px; }
+.sidebody .presets .preset-restore-row .btn { min-height: 25px; padding: 2px 8px; font-size: 11px; }
 html, body, * {
   scrollbar-width: thin;
   scrollbar-color: #4B4D51 #101011;
@@ -5037,6 +5096,10 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
       <div class="dialog newdialog">
         <h2 id="confirmTitle">请确认</h2>
         <p id="confirmMessage"></p>
+        <label id="confirmPreserveScriptRow" class="row small" style="display:none;align-items:center;gap:8px;margin-top:10px">
+          <input type="checkbox" id="confirmPreserveScript" style="width:16px;height:16px" />
+          <span>保留正确文案</span>
+        </label>
         <div class="dialogactions">
           <button class="btn" id="confirmCancel">取消</button>
           <button class="btn danger" id="confirmAccept">确认</button>
@@ -5062,6 +5125,8 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
         </div>
         <div class="topspacer"></div>
         <span class="autosave" id="autosaveState">已自动保存</span>
+        <button class="btn" id="exportAllOpenProjects" type="button" title="后台同时导出所有已打开工程，使用已保存设置并跟随各自画布" hidden>一键导出</button>
+        <button class="btn" id="matchAllOpenProjects" type="button" title="依次触发所有已打开工程中的一键识别并匹配" hidden>一键匹配</button>
         <button class="btn" id="openAutosaveHistory" title="查看并恢复最近 20 个自动保存版本">恢复历史</button>
         <button class="btn" id="clearProjectCache">清理缓存</button>
         <button class="btn danger" id="resetProject">重置工程</button>
@@ -5117,15 +5182,11 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
                 </button
                 >
               </div>
-              <p class="small feature-help">推荐点这里：自动识别并匹配正确文案；你已在时间轨听过的差异可以直接选版本，不会要求重听。</p>
-              <button class="btn wide" id="detectRepeatedReading" type="button" style="margin-top:7px" title="检查带时间码的口播字幕是否有词语或短句重复；只标记并提供前后试听，不会自动剪切">
-                检测重复朗读…
-              </button>
-              <p class="small feature-help">只根据识别文字标记疑似重复；分别试听前后两处，再决定是否处理。</p>
               <label class="small" style="display:flex;align-items:center;gap:7px;margin-top:7px">
-                <input type="checkbox" id="naturalCaptionPunctuation">
-                可选：Antigravity 智能标点与语义断句（仅排版，不影响识别）
+                <input type="checkbox" id="naturalCaptionPunctuation" checked>
+                Antigravity 智能标点与语义断句
               </label>
+              <p class="small feature-help">识别字幕按语义分段，沿用当前字数、长度和行数；每段按词级时间顺序显示。不可用或时序异常时自动恢复原有断句。</p>
               <button class="btn wide script-clean-button" id="cleanScriptText" type="button" style="margin-top:7px" title="统一标点，清理 Markdown、空格和空行，并按完整句子自动分段；不改写正文">
                 整理文案格式
               </button>
@@ -5136,7 +5197,7 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
               <section class="auto-caption-panel" id="autoCaptionPanel">
                 <label class="small"><input type="checkbox" id="ccProofread" checked> CC 识别时也对照正确文案</label>
                 <button class="btn primary wide" id="generateAutoCaptions" type="button" title="单独生成 CC 口播字幕；需要自动识别并匹配文案时用上方按钮。Shift+点击强制重新识别">单独识别口播字幕</button>
-              <p class="small feature-help">CC 用于单独生成口播字幕；勾选上方选项时也会对照正确文案。上方「一键识别并匹配」会直接识别、自动匹配确定内容，并把疑难项留在待处理。Antigravity 只负责可选的标点与断句；账号不可用时会回退规则排版，不影响语音识别。</p>
+              <p class="small feature-help">CC 用于单独生成口播字幕；勾选上方选项时也会对照正确文案。上方「一键识别并匹配」会直接识别、自动匹配确定内容，并把疑难项留在待处理。Antigravity 只处理识别后的标点与语义分段，不改写识别词；不可用或断句无法满足版式时恢复原有断句，不影响语音识别。</p>
                 <div class="progress auto-caption-progress" id="autoCaptionProgress" hidden><span></span></div>
                 <div class="small auto-caption-status" id="autoCaptionStatus">单独生成口播字幕；勾选「CC 识别时也对照正确文案」后会额外标出错词、重复和漏词。</div>
               </section>
@@ -6443,9 +6504,9 @@ input[type="range"]:active::-moz-range-thumb { background: #6AAEA7; border-color
         <h2>导出设置</h2>
         <div class="twocol">
           <label class="field"><span class="small">导出倍速</span><select class="select" id="exportSpeedMode"><option value="original">原速（1.0 倍）</option><option value="custom">自定义倍速</option></select></label>
-          <label class="field"><span class="small">倍速数值（1.1～2.0）</span><input class="input" id="exportSpeedValue" type="number" min="1.1" max="2" step="any" value="1.25" disabled /></label>
+          <label class="field"><span class="small">倍速数值（任意正数）</span><input class="input" id="exportSpeedValue" type="number" step="any" value="1.25" disabled /></label>
         </div>
-        <p class="small">倍速仅用于本次导出，画面、字幕和音频同步加速，音调保持不变。</p>
+        <p class="small">倍速仅用于本次导出；画面、字幕和音频按输入倍速同步调整，音调保持不变。</p>
         <div class="twocol">
           <label class="field"
             ><span class="small">文件名</span
@@ -7132,6 +7193,7 @@ function correctHarmlessCaptionWords(words, issues = []) {
     resolvedIssueIds.push(id);
   }
   for(const word of result){
+    if(word.semanticVariant)continue;
     const spoken=word.recognizedDisplay || word.originalDisplay || word.display;
     const expected=word.referenceExpected || word.expectedDisplay;
     if(word.userKept || word.reviewDismissed || word.matchType==='edited' || !expected || !harmlessCaptionDifference(spoken,expected))continue;
@@ -7558,6 +7620,7 @@ function correctContractionCaptionWords(words, issues = []) {
   result=result.filter(w=>w===first || !selected.includes(w));resolved.push(id);
  }
  for (const word of result) {
+  if (word.semanticVariant) continue;
   const expected=word.referenceExpected || word.expectedDisplay;
   if (word.userKept || word.reviewDismissed || word.matchType==='edited' || !equivalent(word.originalDisplay || word.display,expected)) continue;
   if(word.issueId)resolved.push(word.issueId);
@@ -7701,6 +7764,7 @@ function correctNumericCaptionWords(words = [], issues = []) {
     resolved.add(id);
   }
   for (const word of result) {
+    if (word.semanticVariant) continue;
     if (word.scriptureCitation || word.scriptureReference || word.userKept || word.reviewDismissed || word.matchType === 'edited' || ['repeat','addition','extra','missing','edited-timing'].includes(word.issueType)) continue;
     const expected = word.referenceExpected || word.expectedDisplay || '';
     const spoken = word.recognizedDisplay || word.originalDisplay || word.display;
@@ -8079,7 +8143,7 @@ function captionMeaningContext(captions, review) {
         selectionFollowsPlayhead: false,
         timelineMarkers: [],
         captionLines: 1,
-        naturalCaptionPunctuation: false,
+        naturalCaptionPunctuation: true,
         captionStyle: {
           fontFamily: "Helvetica",
           fontSize: 58,
@@ -8677,6 +8741,16 @@ function captionMeaningContext(captions, review) {
         { name: "Kapwing · 逐词显现", category: "Kapwing 动态", style: { fontFamily: "Microsoft YaHei", fontSize: 56, fontWeight: 800, color: "#ffffff", highlightEnabled: false, stroke: 4, strokeColor: "#111111", shadow: 2, shadowColor: "#000000", shadowOpacity: .75, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "typewriter", animationDuration: .24 } },
         { name: "Kapwing · 紫粉聚焦", category: "Kapwing 动态", style: { fontFamily: "Impact", fontSize: 66, fontWeight: 900, color: "#ee7ddb", highlight: "#ff8de6", highlightEnabled: true, stroke: 3, strokeColor: "#241127", shadow: 4, shadowColor: "#6e2867", shadowOpacity: .72, shadowBlur: 7, shadowDistance: 2, backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
         { name: "Kapwing · 极简淡入", category: "Kapwing 动态", style: { fontFamily: "Helvetica", fontSize: 52, fontWeight: 700, color: "#ffffff", highlightEnabled: false, stroke: 0, shadow: 4, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 7, shadowDistance: 3, backgroundEnabled: true, background: "#101318", backgroundOpacity: .62, backgroundMode: "line", backgroundWidth: 18, backgroundHeight: 8, radius: 7, animation: "fade", animationDuration: .32 } },
+        { name: "Opus 灵感 · 粉彩泡泡", category: "Opus 灵感", style: { fontFamily: "Comic Sans MS", fontSize: 58, fontWeight: 900, color: "#fff1fb", highlight: "#ff79c8", highlightEnabled: true, stroke: 5, strokeColor: "#713c6c", shadow: 4, shadowColor: "#f05cad", shadowOpacity: .78, shadowBlur: 8, shadowDistance: 2, glow: 3, glowColor: "#ff83d2", backgroundEnabled: true, background: "#4b2947", backgroundOpacity: .72, backgroundMode: "block", backgroundWidth: 24, backgroundHeight: 13, radius: 22, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus 灵感 · 玫粉斜体", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 58, fontWeight: 900, fontItalic: true, color: "#fff7fc", highlight: "#ff58ab", highlightEnabled: true, stroke: 3, strokeColor: "#34152c", shadow: 4, shadowColor: "#fb4ba6", shadowOpacity: .8, shadowBlur: 9, shadowDistance: 2, glow: 4, glowColor: "#ff69b7", backgroundEnabled: false, animation: "word-focus", animationDuration: .3 } },
+        { name: "Opus 灵感 · 青色打字机", category: "Opus 灵感", style: { fontFamily: "Courier New", fontSize: 52, fontWeight: 700, color: "#ecfbff", highlight: "#2edcf2", highlightEnabled: true, stroke: 1, strokeColor: "#0b242c", shadow: 3, shadowColor: "#001116", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 2, letterSpacing: 1.2, backgroundEnabled: true, background: "#0c2831", backgroundOpacity: .84, backgroundMode: "line", backgroundWidth: 20, backgroundHeight: 9, radius: 6, animation: "typewriter", animationDuration: .24 } },
+        { name: "Opus 灵感 · 荧光描边", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 60, fontWeight: 900, color: "#f4fff8", highlight: "#66ff8b", highlightEnabled: true, stroke: 3, strokeColor: "#0a2112", shadow: 6, shadowColor: "#4dff82", shadowOpacity: .92, shadowBlur: 12, shadowDistance: 1, glow: 9, glowColor: "#48ff7b", backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
+        { name: "Opus · Auto Caption", category: "Opus 灵感", style: { fontFamily: "Helvetica", fontSize: 54, fontWeight: 800, captionLines: 1, color: "#ffffff", highlight: "#ffd73c", highlightEnabled: true, stroke: 4, strokeColor: "#111318", shadow: 2, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 4, shadowDistance: 3, backgroundEnabled: false, animation: "karaoke" } },
+        { name: "Opus · Pod P", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 52, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ff42d7", highlightStyle: "text", highlightEnabled: true, activeTextColor: "#ffffff", stroke: 0, shadow: 2, shadowColor: "#000000", shadowOpacity: .72, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, wordBox: false, animation: "karaoke" } },
+        { name: "Opus · Multi-line White", category: "Opus 灵感", style: { fontFamily: "Arial", fontSize: 48, fontWeight: 700, captionLines: 2, color: "#ffffff", highlight: "#ffffff", highlightEnabled: false, stroke: 1, strokeColor: "#111111", shadow: 3, shadowColor: "#000000", shadowOpacity: .78, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Multi-line Pink", category: "Opus 灵感", style: { fontFamily: "Trebuchet MS", fontSize: 50, fontWeight: 800, captionLines: 2, color: "#ff8bc8", highlight: "#ffd4e9", highlightEnabled: true, stroke: 2, strokeColor: "#35142a", shadow: 3, shadowColor: "#220b1a", shadowOpacity: .82, shadowBlur: 5, shadowDistance: 2, backgroundEnabled: false, animation: "fade" } },
+        { name: "Opus · Yellow Hook", category: "Opus 灵感", style: { fontFamily: "Impact", fontSize: 64, fontWeight: 900, captionLines: 1, textCase: "upper", color: "#ffdc37", highlight: "#ffffff", highlightEnabled: true, stroke: 6, strokeColor: "#101010", shadow: 4, shadowColor: "#000000", shadowOpacity: .9, shadowBlur: 3, shadowDistance: 4, backgroundEnabled: false, animation: "word-pop", animationDuration: .28 } },
+        { name: "Opus · White Outline", category: "Opus 灵感", style: { fontFamily: "Arial Black", fontSize: 58, fontWeight: 900, captionLines: 1, color: "#ffffff", highlight: "#ffc653", highlightEnabled: true, stroke: 6, strokeColor: "#111111", shadow: 4, shadowColor: "#000000", shadowOpacity: .88, shadowBlur: 5, shadowDistance: 3, backgroundEnabled: false, animation: "word-focus", animationDuration: .28 } },
         {
           name: "粗体黑边高亮",
           category: "主流爆款",
@@ -8962,22 +9036,33 @@ function captionMeaningContext(captions, review) {
         autosaveTimer = null,
         autosaveRunning = null,
         confirmAction = null,
+        confirmPreserveScriptOption = false,
         renameProjectResolve = null;
       function showFatal(message) {
         const box = $("fatal");
         box.textContent = `剪辑助手启动异常：${message}\n请重新打开软件；如果仍然出现，请把这条提示截图发给我。`;
         box.classList.add("on");
       }
-      function askConfirm(message, action, title = "请确认") {
+      function askConfirm(message, action, title = "请确认", options = {}) {
         $('confirmAccept').textContent = '确认';
         $("confirmTitle").textContent = title;
         $("confirmMessage").textContent = message;
+        confirmPreserveScriptOption = options.preserveScriptOption === true;
+        const optionRow = $("confirmPreserveScriptRow");
+        const optionInput = $("confirmPreserveScript");
+        if (optionRow) optionRow.style.display = confirmPreserveScriptOption ? "flex" : "none";
+        if (optionInput) optionInput.checked = false;
         confirmAction = action;
         $("confirmModal").classList.add("on");
         $("confirmAccept").focus();
       }
       function closeConfirm() {
         confirmAction = null;
+        confirmPreserveScriptOption = false;
+        const optionRow = $("confirmPreserveScriptRow");
+        const optionInput = $("confirmPreserveScript");
+        if (optionRow) optionRow.style.display = "none";
+        if (optionInput) optionInput.checked = false;
         $("confirmModal").classList.remove("on");
       }
       function openRenameProjectDialog(currentName = "未命名工程", options = {}) {
@@ -9432,6 +9517,11 @@ function captionMeaningContext(captions, review) {
         return true;
       }
       async function enterProject(record) {
+        await (window.__captionWorkflowPreferencesReady || Promise.resolve()).catch(() => {});
+        const workflowPreferences = window.__captionWorkflowPreferences || {};
+        const naturalCaptionPreference = typeof workflowPreferences?.naturalCaptionPunctuation === 'boolean'
+          ? workflowPreferences.naturalCaptionPunctuation
+          : true;
         state.initializing = true;
         resetEditorState();
         const data = record.data || record,
@@ -9460,7 +9550,7 @@ function captionMeaningContext(captions, review) {
             ...(data.auxSubtitles || {}),
           },
           captionLines: normalizeCaptionLineMode(data.captionLines ?? data.captionStyle?.captionLines ?? 1),
-          naturalCaptionPunctuation: !!data.naturalCaptionPunctuation,
+          naturalCaptionPunctuation: naturalCaptionPreference,
           reviewCaptions: Array.isArray(data.reviewCaptions) ? data.reviewCaptions : [],
           issues: Array.isArray(data.issues) ? data.issues : [],
           matchIssues: Array.isArray(data.matchIssues) ? data.matchIssues : (Array.isArray(data.issues) ? data.issues : []),
@@ -9850,6 +9940,7 @@ function captionMeaningContext(captions, review) {
       }
       window.prepareDesktopClose = async () => {
         if (window.mediaOperationBusy) return {ok:false,error:"素材正在生成，请完成后再退出。"};
+        if (window.openProjectBackgroundExportJobs?.size) return {ok:false,error:`还有 ${window.openProjectBackgroundExportJobs.size} 个后台导出任务正在运行，请等待完成后再退出。`};
         if ($("exportModal")?.classList.contains("on") && $("cancelExport")?.textContent !== "关闭") return {ok:false,error:"请先完成或取消导出，再退出剪辑助手。"};
         if (state.exportJobId) {
           const job = state.exportBackend === "mlt"
@@ -12913,7 +13004,7 @@ function addLibraryAsset(media, kind) {
               applyMediaAnalysisResult(filePath, job.result || {}, jobId);
               break;
             }
-            if (job.state === "failed") break;
+            if (["failed", "cancelled"].includes(job.state)) break;
           }
         } catch (error) {
           console.warn("media analysis", error);
@@ -16582,7 +16673,7 @@ function assignOverlapLanes(items = []) {
               ? c.words
               : displayText.split(/\s+/).filter(Boolean).map((display) => ({ display })))
               .map((word, wordIndex) => {
-                const status = ['repeat','mismatch'].includes(word.issueType) ? 'error' : word.issueType === 'addition' || word.matchType === 'spoken_addition' ? 'addition' : word.matchType === 'near' ? 'near' : 'match';
+                const status = ['repeat','mismatch'].includes(word.issueType) ? 'error' : word.issueType === 'addition' || word.matchType === 'spoken_addition' || word.semanticVariant || word.matchType === 'spoken_variant' ? 'addition' : word.matchType === 'near' ? 'near' : 'match';
                 const expected = String(word.expectedDisplay || "").trim();
                 const issueId = String(word.issueId || ""),
                   action = issueId && word.action === "cut"
@@ -17137,6 +17228,39 @@ function renderIssues() {
       function allCaptionPresets() {
         return [...customPresets, ...presets];
       }
+      const hiddenBuiltinCaptionPresetStorageKey = "clipassistant_hidden_builtin_caption_presets";
+      function builtinCaptionPresetKey(preset) {
+        return `${String(preset?.category || "")}::${String(preset?.name || "")}`;
+      }
+      function hiddenBuiltinCaptionPresetKeys() {
+        try {
+          const values = JSON.parse(localStorage.getItem(hiddenBuiltinCaptionPresetStorageKey) || "[]");
+          return new Set(Array.isArray(values) ? values.filter((value) => typeof value === "string") : []);
+        } catch {
+          return new Set();
+        }
+      }
+      window.hideBuiltinCaptionPreset = (key) => {
+        try {
+          const hidden = hiddenBuiltinCaptionPresetKeys();
+          hidden.add(String(key || ""));
+          localStorage.setItem(hiddenBuiltinCaptionPresetStorageKey, JSON.stringify([...hidden]));
+          renderPresets();
+          return true;
+        } catch (error) {
+          toast(`删除失败：${error.message}`);
+          return false;
+        }
+      };
+      window.restoreHiddenBuiltinCaptionPresets = () => {
+        try {
+          localStorage.removeItem(hiddenBuiltinCaptionPresetStorageKey);
+          renderPresets();
+          toast("已恢复内置预设");
+        } catch (error) {
+          toast(`恢复失败：${error.message}`);
+        }
+      };
       function presetPreviewColor(style, index) {
         const value = String(style?.color || "#ffffff").trim();
         if (/^(?:black|#0{3}|#0{6}|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(value))
@@ -17204,31 +17328,48 @@ function renderIssues() {
           : p.style.textCase === "none"
             ? `<span class="word">Dear God,</span><span class="word">thank You</span>`
             : `<span class="word">Amazing</span><span class="word active">Story</span>`;
-        const customActions = isCustom
+        const cardActions = isCustom
           ? `<span class="preset-actions"><button type="button" class="preset-edit-btn" data-edit-preset="${i}" title="修改自定义模板">修改</button><button type="button" class="preset-del-btn" data-del-preset="${i}" title="删除自定义模板">删除</button></span>`
-          : "";
-        const elementTag = isCustom ? "div" : "button";
-        const semanticAttrs = isCustom ? 'role="button" tabindex="0"' : 'type="button"';
-        return `<${elementTag} class="preset${isCustom ? " preset-custom" : ""}" ${semanticAttrs} data-preset="${i}" title="${escapeHtml(p.name)}">
-          ${customActions}
+          : `<span class="preset-actions"><button type="button" class="preset-del-btn" data-hide-builtin-preset="${escapeHtml(builtinCaptionPresetKey(p))}" title="从预设列表删除">删除</button></span>`;
+        return `<div class="preset${isCustom ? " preset-custom" : " preset-system"}" role="button" tabindex="0" data-preset="${i}" title="${escapeHtml(p.name)}">
+          ${cardActions}
           <span class="captionobject anim-enter" data-animation="${escapeHtml(p.style.animation || "fade")}" style="--active:${p.style.highlight || "#ffd21f"};font-family:'${p.style.fontFamily || "Helvetica"}',sans-serif;font-weight:${p.style.fontWeight || 700};color:${presetPreviewColor(p.style, i)};-webkit-text-stroke:${Math.min(3, Math.max(0, Number(p.style.stroke || 0)) * 2)}px ${presetPreviewStroke(p.style, i)};paint-order:stroke fill;${shadowCss}background:${bg};padding:3px 6px;border-radius:${Math.min(16, p.style.radius || 0)}px">
             ${previewText}
           </span>
           <span class="small ellipsis">${escapeHtml(p.name)}</span>
-        </${elementTag}>`;
+        </div>`;
       }
       function renderPresets() {
         const customHtml = customPresets.map((p, i) => renderPresetCard(p, i, true)).join("");
-        const systemHtml = presets.map((p, i) => renderPresetCard(p, customPresets.length + i, false)).join("");
+        const hiddenPresets = hiddenBuiltinCaptionPresetKeys();
+        const indexedPresets = presets
+          .map((preset, index) => ({ preset, index }))
+          .filter(({ preset }) => !hiddenPresets.has(builtinCaptionPresetKey(preset)));
+        const opusPresets = indexedPresets.filter(({ preset }) => preset.category === "Opus 灵感");
+        const opusHtml = opusPresets
+          .map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false))
+          .join("");
+        const systemPresets = indexedPresets.filter(({ preset }) => preset.category !== "Opus 灵感");
+        const systemHtml = systemPresets
+          .map(({ preset, index }) => renderPresetCard(preset, customPresets.length + index, false))
+          .join("");
+        const restoreHiddenHtml = hiddenPresets.size
+          ? `<div class="preset-restore-row"><button type="button" class="btn" data-restore-hidden-builtin-presets>恢复已删除预设 (${hiddenPresets.size})</button></div>`
+          : "";
         $("presetList").innerHTML = `
           <details class="caption-preset-folder" open>
             <summary>🎨 我的自定义模板 (${customPresets.length})</summary>
             <div class="preset-grid">${customHtml || '<div class="small" style="grid-column:1/-1;color:var(--muted);padding:8px 4px">暂无自定义模板，可在右侧调整属性后点击下方按钮保存。</div>'}</div>
           </details>
+          ${opusPresets.length ? `<details class="caption-preset-folder">
+            <summary>🎬 Opus 风格灵感 (${opusPresets.length})</summary>
+            <div class="preset-grid">${opusHtml}</div>
+          </details>` : ""}
           <details class="caption-preset-folder">
-            <summary>🌟 精选预设 (${presets.length})</summary>
-            <div class="preset-grid">${systemHtml}</div>
+            <summary>🌟 精选预设 (${systemPresets.length})</summary>
+            <div class="preset-grid">${systemHtml || '<div class="small" style="grid-column:1/-1;padding:8px 4px">本组预设已删除，可恢复已删除预设。</div>'}</div>
           </details>
+          ${restoreHiddenHtml}
         `;
       }
       async function loadCustomPresets() {
@@ -17405,11 +17546,107 @@ function renderIssues() {
         renderAnimationPanel();
       }
       
+function syncReviewCaptionTimesFromWords() {
+  let aligned = 0;
+  for (const review of state.reviewCaptions || []) {
+    if (review.type !== 'mismatch') continue;
+    const issueId = String(review.issueId || review.id || '');
+    if (!issueId) continue;
+    let entries = (state.captions || []).filter(caption =>
+      (!review.captionTrackId || (caption.trackId || 'caption') === review.captionTrackId) &&
+      (!review.sourceMediaId || !caption.sourceMediaId || caption.sourceMediaId === review.sourceMediaId))
+      .flatMap(caption => (caption.words || []).map(word => ({caption,word})))
+      .filter(entry => String(entry.word.issueId || '') === issueId && !entry.word.reviewDismissed && !entry.word.userKept);
+    if (!entries.length) continue;
+    const sameOwner = entries.filter(entry => entry.caption.ownerClipId === review.ownerClipId);
+    if (sameOwner.length) entries = sameOwner;
+    if (Number.isFinite(Number(review.sourceStart)) && Number.isFinite(Number(review.sourceEnd)) &&
+        Number(review.sourceEnd) > Number(review.sourceStart)) {
+      const sourceMatches = entries.filter(({word}) => Number.isFinite(Number(word.sourceStart)) &&
+        Number.isFinite(Number(word.sourceEnd)) &&
+        Math.min(Number(word.sourceEnd),Number(review.sourceEnd)) -
+          Math.max(Number(word.sourceStart),Number(review.sourceStart)) > .001);
+      if (sourceMatches.length) entries = sourceMatches;
+    }
+    const owners = new Set(entries.map(entry => entry.caption.ownerClipId || ''));
+    if (owners.size > 1) continue;
+    entries.sort((a,b)=>Number(a.word.start)-Number(b.word.start));
+    const first = entries[0], last = entries.at(-1);
+    const oldStart = Number(review.start), oldEnd = Number(review.end);
+    review.start = Number(first.word.start);
+    review.end = Number(last.word.end);
+    review.words = entries.map(({word})=>({...word}));
+    review.spokenText = entries.map(({word})=>word.recognizedDisplay || word.originalDisplay || word.display || '').join(' ').trim();
+    review.text = review.spokenText;
+    if (owners.size === 1 && first.caption.ownerClipId) {
+      review.ownerClipId = first.caption.ownerClipId;
+      review.ownerClipType = first.caption.ownerClipType || review.ownerClipType;
+    }
+    const sourceWords = entries.map(({word})=>word).filter(word=>
+      Number.isFinite(Number(word.sourceStart)) && Number.isFinite(Number(word.sourceEnd)));
+    if (sourceWords.length) {
+      review.sourceStart = Math.min(...sourceWords.map(word=>Number(word.sourceStart)));
+      review.sourceEnd = Math.max(...sourceWords.map(word=>Number(word.sourceEnd)));
+    }
+    if (Math.abs(oldStart-review.start)>.002 || Math.abs(oldEnd-review.end)>.002) aligned += 1;
+  }
+  if (aligned) console.warn('[caption-review] aligned stale mismatch timecodes to linked caption words', {count:aligned});
+}
+
+function deduplicateReviewCaptionMarkers() {
+  const keyText = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const round = value => Number.isFinite(Number(value)) ? Number(value).toFixed(3) : '';
+  const seen = new Map(), aliases = new Map(), unique = [];
+  let removed = 0;
+  for (const review of state.reviewCaptions || []) {
+    const sourceRange = Number.isFinite(Number(review.sourceStart)) && Number.isFinite(Number(review.sourceEnd)) &&
+      Number(review.sourceEnd) > Number(review.sourceStart)
+      ? `src:${round(review.sourceStart)}:${round(review.sourceEnd)}`
+      : `owner:${review.ownerClipId || ''}`;
+    const key = [review.type || '',review.captionTrackId || '',review.sourceMediaId || '',sourceRange,
+      round(review.start),round(review.end),keyText(review.spokenText || review.text),keyText(review.expectedText)].join('|');
+    const existing = seen.get(key);
+    if (!existing) { seen.set(key,review); unique.push(review); continue; }
+    removed += 1;
+    const keepIssueId = String(existing.issueId || existing.id || '');
+    for (const oldId of [review.issueId,review.id].filter(Boolean))
+      if (String(oldId) !== keepIssueId) aliases.set(String(oldId),keepIssueId);
+    const words = new Map([...(existing.words || []),...(review.words || [])].map(word=>[
+      [round(word.start),round(word.end),word.sourceStart == null ? '' : round(word.sourceStart),word.display || word.text || ''].join('|'),word,
+    ]));
+    if (words.size) existing.words = [...words.values()].sort((a,b)=>Number(a.start)-Number(b.start));
+    existing.start = Math.min(Number(existing.start || 0),Number(review.start || 0));
+    existing.end = Math.max(Number(existing.end || 0),Number(review.end || 0));
+    if (!existing.spokenText && review.spokenText) existing.spokenText = review.spokenText;
+    if (!existing.expectedText && review.expectedText) existing.expectedText = review.expectedText;
+  }
+  state.reviewCaptions = unique;
+  if (aliases.size) for (const caption of state.captions || []) for (const word of caption.words || []) {
+    const canonical = aliases.get(String(word.issueId || ''));
+    if (canonical) word.issueId = canonical;
+  }
+  for (const field of ['issues','matchIssues']) {
+    const seenIssues = new Set();
+    state[field] = (state[field] || []).map(issue => {
+      const canonical = aliases.get(String(issue.issueId || issue.id || ''));
+      return canonical ? {...issue,id:canonical,issueId:canonical} : issue;
+    }).filter(issue => {
+      const id = String(issue.issueId || issue.id || '');
+      if (!id) return true;
+      if (seenIssues.has(id)) return false;
+      seenIssues.add(id);
+      return true;
+    });
+  }
+  if (removed) console.warn('[caption-review] removed duplicate review markers', {count:removed,aliases:aliases.size});
+}
+
 // Keep every unresolved lexical difference visible on the review track,
 // including older projects whose CC words did not have review clips.
 function syncCaptionCorrectionReviews() {
   state.reviewCaptions ||= [];
   state.issues ||= [];
+  syncReviewCaptionTimesFromWords();
   normalizeCaptionPhraseReviews();
   const resolved = new Set(correctExpandedCaptionWords(state.captions));
   const cosmetic = new Set();
@@ -17474,7 +17711,7 @@ function syncCaptionCorrectionReviews() {
   for (const caption of state.captions || []) {
     for (const word of caption.words || []) {
       if (cosmetic.has(word.issueId)) { if(word.acronymReviewId)word.reviewDismissed=true; word.issueId = ''; word.issueType = ''; word.action = ''; }
-      if (word.meaningReview?.meaningImpact === 'same' || word.autoMildCorrected || word.autoContractionCorrected || word.autoNumericCorrected || word.reviewDismissed || word.userKept || word.matchType === 'edited' || word.issueType === 'edited-timing') continue;
+      if (word.semanticVariant || word.meaningReview?.meaningImpact === 'same' || word.autoMildCorrected || word.autoContractionCorrected || word.autoNumericCorrected || word.reviewDismissed || word.userKept || word.matchType === 'edited' || word.issueType === 'edited-timing') continue;
       const recognized = word.recognizedDisplay || word.originalDisplay || word.display || '';
       const expected = word.referenceExpected || word.expectedDisplay || '';
       const addition = ['addition','extra'].includes(word.issueType) || word.matchType === 'spoken_addition';
@@ -17511,6 +17748,9 @@ function syncCaptionCorrectionReviews() {
     }
   }
   normalizeCaptionPhraseReviews();
+  syncReviewCaptionTimesFromWords();
+  deduplicateReviewCaptionMarkers();
+  if (typeof syncReviewIssueTimes === 'function') syncReviewIssueTimes();
   for(const record of state.captionRecoveryArchive || [])for(const word of [...(record.caption?.words || []),...(record.word?[record.word]:[])])if(resolved.has(word.issueId)){word.issueId='';word.issueType='';word.action='';word.reviewDismissed=true;}
   if(reviewDetailsDialog?.open && !state.reviewCaptions.some(r=>r.id===reviewDetailsDialog.reviewId))reviewDetailsDialog.close();
 }
@@ -20565,6 +20805,10 @@ function filterSpeechLanguageList(query, languages) {
         }
       }
       async function matchScript({alignmentOnly = false, forceRecognition = false} = {}) {
+        if (window.openProjectBackgroundMatchJobs?.has(state.projectId)) {
+          toast("当前工程正在后台一键匹配，完成后再开始新的匹配");
+          return false;
+        }
         if (!state.video) {
           toast("请先导入视频");
           return false;
@@ -21751,8 +21995,15 @@ function polishSectionHtml(title, rows, emptyText) {
             [...deletion.removedCaptionIds].filter(id=>!deletion.removedWords.some(item=>item.captionId===id)).length;
           renderAll();queueAutosave();toast('已删除 '+deletedCount+' 个对应字幕词句；其他文案和音视频保留');return;
         }
-        const eligible=selected.filter(r=>(mode==='expected'?r.type==='mismatch':r.type!=='missing'&&r.type!=='mismatch') && r.action!=='missing' &&
-          !isTrackLocked(r.captionTrackId||'caption') && String(mode==='spoken'?r.spokenText:r.expectedText||'').trim());
+        const eligible=selected.filter(r=>{
+          const type=String(r.type||'');
+          const supportsMode=mode==='expected'
+            ? type==='mismatch'
+            : !['missing','repeat','repeat-detected'].includes(type);
+          return supportsMode && r.action!=='missing' &&
+            !isTrackLocked(r.captionTrackId||'caption') &&
+            String(mode==='spoken'?r.spokenText:r.expectedText||'').trim();
+        });
         if(!eligible.length)return toast('所选提示没有可采用的文案，或字幕轨道已锁定');
         let done=0;
         for(const review of eligible){
@@ -23359,23 +23610,108 @@ function persistedMediaItem(item, preserveWaveform = false) {
         button.textContent = label || "";
         button.title = label || "查看导出进度";
       }
+      function openProjectBackgroundExports() {
+        return window.openProjectBackgroundExportJobs instanceof Map
+          ? [...window.openProjectBackgroundExportJobs.values()]
+          : [];
+      }
+      function renderOpenProjectBackgroundExports() {
+        const jobs = openProjectBackgroundExports();
+        if (state.exportJobId || state.exportPreparing) return;
+        const modal = $("exportModal");
+        if (!jobs.length) {
+          updateExportProgressIndicator("", false);
+          if (modal?.classList.contains("on")) {
+            modal.classList.remove("background-mode");
+            $("backgroundExport").hidden = true;
+            $("cancelExport").textContent = "关闭";
+            if (window.lastOpenProjectExportMessage)
+              $("exportStatus").textContent = window.lastOpenProjectExportMessage;
+          }
+          return;
+        }
+        const percent = Math.round(jobs.reduce((sum, job) => sum + Number(job.progress || 0), 0) / jobs.length * 100);
+        const label = `后台导出 ${jobs.length} 项`;
+        updateExportProgressIndicator(label, true);
+        if (!modal?.classList.contains("on")) return;
+        modal.classList.add("background-mode");
+        $("backgroundExport").hidden = false;
+        $("cancelExport").textContent = "关闭";
+        $("cancelExport").disabled = false;
+        $("exportBar").style.width = `${Math.max(2, percent)}%`;
+        $("exportSummary").textContent = `正在后台导出 ${jobs.length} 个工程 · 平均进度 ${percent}%`;
+        $("exportStatus").textContent = jobs.map(job =>
+          `${job.projectName} · ${job.state === "queued" ? "排队中" : `${Math.round(Number(job.progress || 0) * 100)}%`}`,
+        ).join("　·　");
+      }
+      function monitorOpenProjectBackgroundExport(job) {
+        const jobs = window.openProjectBackgroundExportJobs instanceof Map
+          ? window.openProjectBackgroundExportJobs
+          : (window.openProjectBackgroundExportJobs = new Map());
+        jobs.set(job.jobId, job);
+        window.lastOpenProjectExportMessage = "";
+        renderOpenProjectBackgroundExports();
+        void (async () => {
+          let consecutiveErrors = 0;
+          try {
+            while (jobs.has(job.jobId)) {
+              await new Promise(resolve => setTimeout(resolve, 650));
+              let status;
+              try {
+                status = await nativeCall("exportStatus", job.jobId);
+                consecutiveErrors = 0;
+              } catch (error) {
+                consecutiveErrors += 1;
+                if (consecutiveErrors < 6) continue;
+                throw error;
+              }
+              job.state = status.state;
+              job.progress = Number(status.progress || 0);
+              job.message = status.message || "";
+              renderOpenProjectBackgroundExports();
+              if (["completed", "failed", "cancelled"].includes(status.state)) {
+                jobs.delete(job.jobId);
+                try { await nativeCall("releaseAutoExportPath", job.outputPath); } catch {}
+                if (status.state === "completed") {
+                  window.lastOpenProjectExportMessage = `后台导出完成：${job.projectName}`;
+                  toast(`工程「${job.projectName}」已导出`);
+                } else if (status.state === "failed") {
+                  window.lastOpenProjectExportMessage = `后台导出失败：${job.projectName} · ${status.error || "未知错误"}`;
+                  toast(`工程「${job.projectName}」导出失败：${status.error || "未知错误"}`);
+                } else {
+                  window.lastOpenProjectExportMessage = `后台导出已取消：${job.projectName}`;
+                }
+                renderOpenProjectBackgroundExports();
+                break;
+              }
+            }
+          } catch (error) {
+            jobs.delete(job.jobId);
+            try { await nativeCall("releaseAutoExportPath", job.outputPath); } catch {}
+            window.lastOpenProjectExportMessage = `后台导出监控失败：${job.projectName} · ${error?.message || error}`;
+            renderOpenProjectBackgroundExports();
+            toast(window.lastOpenProjectExportMessage);
+          }
+        })();
+      }
       function showExportProgressPanel() {
         const modal = $("exportModal");
         if (!modal) return;
         modal.classList.add("on");
-        modal.classList.toggle("background-mode", !!(state.exportJobId || state.exportPreparing));
+        modal.classList.toggle("background-mode", !!(state.exportJobId || state.exportPreparing || openProjectBackgroundExports().length));
+        renderOpenProjectBackgroundExports();
       }
       function clearExportPreparation() {
         state.exportPreparing = false;
         state.exportPreparingProjectId = "";
         $("cancelExport").disabled = false;
         if (!state.exportJobId) $("cancelExport").textContent = "关闭";
-        updateExportProgressIndicator("", false);
+        if (!openProjectBackgroundExports().length) updateExportProgressIndicator("", false);
         $("backgroundExport").hidden = true;
         $("exportModal").classList.remove("background-mode");
       }
       async function openExportSettings() {
-        if (state.exportJobId || state.exportPreparing) {
+        if (state.exportJobId || state.exportPreparing || openProjectBackgroundExports().length) {
           showExportProgressPanel();
           return;
         }
@@ -23393,7 +23729,6 @@ function persistedMediaItem(item, preserveWaveform = false) {
         loadExportHardware().then(() => updateExportSummary());
       }
       function exportSettingsDimensions() {
-        if ($("exportQuality").value === "rf") return [1080, 1920];
         const resolution = $("exportResolution").value;
         return resolution === "current"
           ? [state.width, state.height]
@@ -23471,12 +23806,7 @@ function persistedMediaItem(item, preserveWaveform = false) {
         const rfMode = $("exportQuality").value === "rf";
         $("exportRfControl").style.display = rfMode ? "block" : "none";
         $("exportRfOut").textContent = `${Number($("exportRf").value || 24)} RF`;
-        if (rfMode) {
-          $("exportResolution").value = "1080x1920";
-          $("exportResolution").disabled = true;
-        } else {
-          $("exportResolution").disabled = false;
-        }
+        $("exportResolution").disabled = false;
         const rate = selectedExportSpeed();
         const duration = exportContentEnd($("exportFormat").value === "mp3") / (Number.isFinite(rate) && rate >= 1 ? rate : 1);
         $("exportDurationText").textContent = formatTime(duration, false);
@@ -23832,41 +24162,53 @@ function persistedMediaItem(item, preserveWaveform = false) {
           keepPlayheadInView("center");
         } : null;
       }
-      async function exportVideo() {
+      async function exportVideo({ direct = false, background = false, projectName: backgroundProjectName = "" } = {}) {
         const chooseButton = $("exportSettingsConfirm"),
           originalChooseText = chooseButton.textContent;
-        if (chooseButton.disabled) return;
-        if (state.exportPreparing || state.exportJobId) {
+        if (chooseButton.disabled) return { ok: false, error: "当前已有导出准备任务" };
+        if (state.exportPreparing || (state.exportJobId && !background) || (!background && openProjectBackgroundExports().length)) {
           showExportProgressPanel();
-          return;
+          return { ok: false, error: "已有导出任务正在运行" };
         }
+        const reportExportFeedback = (message) => {
+          showExportSettingsFeedback(message);
+          if (direct && !background && message && !message.startsWith("正在")) toast(message);
+          return { ok: false, error: message };
+        };
+        if (direct) {
+          $("exportSettingsModal").classList.remove("on");
+          if (background) updateExportProgressIndicator("准备后台导出…", true);
+          else {
+            showExportProgressPanel();
+            $("exportStatus").textContent = "正在准备一键导出…";
+          }
+        }
+        let reservedAutoExportPath = "";
         try {
-        showExportSettingsFeedback("");
+        reportExportFeedback("");
         const exportSpeed = selectedExportSpeed();
-        if (!Number.isFinite(exportSpeed) || (exportSpeed !== 1 && (exportSpeed < 1.1 || exportSpeed > 2)) ||
-            ($("exportSpeedMode").value === "custom" && exportSpeed < 1.1))
-          return showExportSettingsFeedback("请输入 1.1～2.0 之间的导出倍速");
+        if (!Number.isFinite(exportSpeed) || exportSpeed <= 0)
+          return reportExportFeedback("请输入大于 0 的有效导出倍速");
         const blocked = blockingScriptureOnTimeline();
         if (blocked.length) {
           const issue = blocked[0];
           toast(`有 ${blocked.length} 处经文差异，请自行核对；不影响导出。`);
         }
           const format = $("exportFormat").value,
-            resolution = $("exportQuality").value === "rf" ? "1080x1920" : $("exportResolution").value;
+            resolution = $("exportResolution").value;
           let width = state.width,
             height = state.height;
           if (resolution !== "current")
             [width, height] = resolution.split("x").map(Number);
           const exportDuration = exportContentEnd(format === "mp3");
           if (exportDuration <= 0.04) {
-            showExportSettingsFeedback("没有可见素材可以导出；请检查轨道眼睛开关");
-            return;
+            return reportExportFeedback("没有可见素材可以导出；请检查轨道眼睛开关");
           }
           const candidateItems = [state.video, ...state.libraryAssets, ...state.videoLayers, ...state.images, ...state.audioAssets].filter(Boolean);
           const candidatePaths = [...new Set(candidateItems.flatMap((item) => [item.path, item.originalPath]).filter(Boolean))];
           state.exportPreparing = true;
           state.exportPreparingProjectId = state.projectId || "";
-          showExportSettingsFeedback("正在准备导出任务；后台任务启动后即可切换工程标签。");
+          reportExportFeedback("正在准备导出任务；后台任务启动后即可切换工程标签。");
           $("exportStatus").textContent = "正在准备导出任务；准备完成后即可切换工程标签。";
           $("cancelExport").disabled = true;
           updateExportProgressIndicator("准备导出…");
@@ -23879,15 +24221,13 @@ function persistedMediaItem(item, preserveWaveform = false) {
           const mainSourcePath = resolvedPath(state.video) || resolvedPath(mainLibraryAsset);
           if (hasMainTimeline && !mainSourcePath) {
             clearExportPreparation();
-            showExportSettingsFeedback("主视频时间线的源文件找不到。请在素材区右键该视频，选择对应文件重新关联后再导出。");
-            return;
+            return reportExportFeedback("主视频时间线的源文件找不到。请在素材区右键该视频，选择对应文件重新关联后再导出。");
           }
           const noMainVideoSource = !hasMainTimeline;
           const exportSourcePath = mainSourcePath || state.videoLayers.map(resolvedPath).find(Boolean) || "";
           if (!exportSourcePath) {
             clearExportPreparation();
-            showExportSettingsFeedback("工程里没有可读取的视频源。请重新关联时间线里的视频素材后再导出。");
-            return;
+            return reportExportFeedback("工程里没有可读取的视频源。请重新关联时间线里的视频素材后再导出。");
           }
           const fps = selectedExportFps(),
             bitrateSelection = $("exportBitrate").value,
@@ -23896,29 +24236,38 @@ function persistedMediaItem(item, preserveWaveform = false) {
                 ? recommendedExportBitrate(width, height, fps)
                 : bitrateSelection;
           chooseButton.disabled = true;
-          chooseButton.textContent = "正在打开保存位置…";
-          showExportSettingsFeedback("正在打开系统保存位置窗口…");
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-          const picked = await nativeCall(
-            "chooseExport",
-            `${$("exportName").value || "剪辑助手导出"}.${format}`,
-            exportSourcePath,
-          );
+          chooseButton.textContent = direct ? "正在自动导出…" : "正在打开保存位置…";
+          let picked;
+          if (direct) {
+            reportExportFeedback("正在按默认目录准备导出文件…");
+            picked = await nativeCall(
+              "autoExportPath",
+              `${$("exportName").value || "剪辑助手导出"}.${format}`,
+              exportSourcePath,
+            );
+          } else {
+            reportExportFeedback("正在打开系统保存位置窗口…");
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            picked = await nativeCall(
+              "chooseExport",
+              `${$("exportName").value || "剪辑助手导出"}.${format}`,
+              exportSourcePath,
+            );
+          }
           chooseButton.disabled = false;
           chooseButton.textContent = originalChooseText;
           const output = typeof picked === "string" ? picked : picked?.path;
           if (!output) {
             clearExportPreparation();
-            showExportSettingsFeedback("已取消选择保存位置，可再次点击导出。");
-            return;
+            return reportExportFeedback("已取消选择保存位置，可再次点击导出。");
           }
           if (picked?.autoSaved) {
             clearExportPreparation();
-            showExportSettingsFeedback('未能打开保存位置窗口，请重试选择位置。');
-            return;
+            return reportExportFeedback('未能打开保存位置窗口，请重试选择位置。');
           }
+          if (background) reservedAutoExportPath = output;
           $("exportSettingsModal").classList.remove("on");
-          $("exportModal").classList.add("on");
+          if (!background) $("exportModal").classList.add("on");
           $("cancelExport").textContent = "取消导出";
           $("exportBar").style.width = "0";
           $("exportStatus").textContent = "正在检查音频修复参数…";
@@ -24191,11 +24540,25 @@ function persistedMediaItem(item, preserveWaveform = false) {
             quality: "high",
           };
           const { jobId } = await nativeCall("startExport", config);
-          state.exportJobId = jobId;
-          state.exportBackend = String(jobId || "").startsWith("mlt_") ? "mlt" : "legacy";
-          state.exportProjectId = state.exportPreparingProjectId || state.projectId || "";
+          const exportingProjectId = state.exportPreparingProjectId || state.projectId || "";
           state.exportPreparing = false;
           state.exportPreparingProjectId = "";
+          if (background) {
+            monitorOpenProjectBackgroundExport({
+              jobId,
+              projectId: exportingProjectId,
+              projectName: backgroundProjectName || state.projectName || state.video?.name || "未命名工程",
+              outputPath: output,
+              state: "queued",
+              progress: 0,
+            });
+            $("exportSettingsConfirm").disabled = false;
+            $("exportSettingsConfirm").textContent = originalChooseText;
+            return { ok: true, jobId, outputPath: output };
+          }
+          state.exportJobId = jobId;
+          state.exportBackend = String(jobId || "").startsWith("mlt_") ? "mlt" : "legacy";
+          state.exportProjectId = exportingProjectId;
           $("backgroundExport").hidden = false;
           $("exportModal").classList.add("background-mode");
           $("cancelExport").disabled = false;
@@ -24262,16 +24625,24 @@ function persistedMediaItem(item, preserveWaveform = false) {
         } catch (e) {
           chooseButton.disabled = false;
           chooseButton.textContent = originalChooseText;
-          state.exportJobId = "";
-          state.exportBackend = "";
-          state.exportProjectId = "";
+          if (background && reservedAutoExportPath) {
+            try { await nativeCall("releaseAutoExportPath", reservedAutoExportPath); } catch {}
+          }
+          if (!background) {
+            state.exportJobId = "";
+            state.exportBackend = "";
+            state.exportProjectId = "";
+          }
           clearExportPreparation();
-          resetExportSpeed();
-          $("cancelExport").textContent = "关闭";
-          $("exportStatus").textContent = e.message;
-          updateExportProgressIndicator("导出失败");
-          showExportSettingsFeedback(e.message || "导出失败，请重试");
-          toast(e.message);
+          if (!background) {
+            resetExportSpeed();
+            $("cancelExport").textContent = "关闭";
+            $("exportStatus").textContent = e.message;
+            updateExportProgressIndicator("导出失败");
+            reportExportFeedback(e.message || "导出失败，请重试");
+            toast(e.message);
+          }
+          return { ok: false, error: e.message || "导出失败" };
         }
       }
       document.querySelectorAll(".tab[data-side]").forEach(
@@ -24352,10 +24723,12 @@ function persistedMediaItem(item, preserveWaveform = false) {
       $("confirmCancel").onclick = closeConfirm;
       $("confirmAccept").onclick = async () => {
         const action = confirmAction;
+        const preserveScript = confirmPreserveScriptOption && $("confirmPreserveScript")?.checked === true;
+        const includeConfirmOptions = confirmPreserveScriptOption;
         closeConfirm();
         if (!action) return;
         try {
-          await action();
+          await action(includeConfirmOptions ? {preserveScript} : undefined);
         } catch (error) {
           toast(error.message);
         }
@@ -24551,20 +24924,26 @@ function persistedMediaItem(item, preserveWaveform = false) {
           );
           if (clip.dataset.type === "review") {
             const reviewId = clip.dataset.id;
-            const reviewIds=(state.selectedItems||[]).filter(item=>item.type==='review').map(item=>item.id);
-            if(!reviewIds.includes(reviewId))reviewIds.push(reviewId);
+            const reviewIds=[...new Set([
+              ...(state.selectedItems||[]).filter(item=>item.type==='review').map(item=>item.id),
+              reviewId,
+            ])].filter(id=>state.reviewCaptions.some(review=>review.id===id));
             const selectedReview=state.reviewCaptions.find(r=>r.id===reviewId);
             showContextMenu(event, [
               ...(reviewIds.length>1 ? [
+                {label:'批量按识别文案替换',action:()=>batchReviewAction(reviewIds,'spoken')},
+                {label:'批量按正确文案替换',action:()=>batchReviewAction(reviewIds,'expected')},
                 {label:'批量删除对应紫色字幕（保留音视频）',danger:true,action:()=>batchReviewAction(reviewIds,'deleteCaptions')},
               ] : []),
-              ...(selectedReview?.type === 'repeat'
-                ? [{label:'删除重复片段（含字幕和音视频）',danger:true,action:()=>deleteRepeatedReview(reviewId)}] : []),
+              ...(selectedReview?.type === 'repeat' ? [
+                {label:'删除字幕，保留音视频',danger:true,action:()=>batchReviewAction([reviewId],'deleteCaptions')},
+                {label:'删除字幕，删除音视频',danger:true,action:()=>deleteRepeatedReview(reviewId)},
+              ] : []),
               { label: "试听这段", action: () => auditionReviewSegment(reviewId) },
-              ...(selectedReview?.type === 'mismatch'
+              ...(reviewIds.length>1 ? [] : selectedReview?.type === 'mismatch'
                 ? [
-                    {label:'用正确文案替换',action:()=>replaceReviewCaption(reviewId,'expected')},
                     {label:'用识别文案替换',action:()=>replaceReviewCaption(reviewId,'spoken')},
+                    {label:'用正确文案替换',action:()=>replaceReviewCaption(reviewId,'expected')},
                   ]
                 : [{ label: "用识别文案替换", action: () => replaceReviewWithSpoken(reviewId) }]),
               { label: "编辑字幕", action: () => manuallyEditReviewCaption(reviewId) },
@@ -24572,7 +24951,19 @@ function persistedMediaItem(item, preserveWaveform = false) {
             ]);
             return;
           }
+          const captionToken = clip.dataset.type === "caption"
+            ? event.target.closest?.(".caption-token[data-script-issue]")
+            : null;
+          const captionIssueId = captionToken?.dataset.scriptIssue || "";
+          const repeatedCaptionReview = captionIssueId
+            ? state.reviewCaptions.find(review => review.type === "repeat" &&
+                (review.id === captionIssueId || review.issueId === captionIssueId))
+            : null;
           showContextMenu(event, [
+            ...(repeatedCaptionReview ? [
+              {label:'删除字幕，保留音视频',danger:true,action:()=>batchReviewAction([repeatedCaptionReview.id],'deleteCaptions')},
+              {label:'删除字幕，删除音视频',danger:true,action:()=>deleteRepeatedReview(repeatedCaptionReview.id)},
+            ] : []),
             { label: "在播放头切割经过的片段", action: () => splitSelected() },
             { label: "复制素材（Ctrl+C）", action: () => copyTimelineClips() },
             { label: "覆盖粘贴（Ctrl+V）", action: () => pasteTimelineClips() },
@@ -24876,12 +25267,14 @@ function persistedMediaItem(item, preserveWaveform = false) {
       $("resetProject").onclick = () => {
         askConfirm(
           "确定重置整个工程？所有轨道、素材和参数都会清空，原素材会移入工程的重置历史目录。",
-          async () => {
-            const reset = await nativeCall("resetProject", state.projectId);
+          async ({preserveScript = false} = {}) => {
+            const reset = await nativeCall("resetProject", {projectId:state.projectId,preserveScript});
+            unloadEditorMedia();
             await enterProject(reset);
-            toast("工程已恢复到初始状态");
+            toast(preserveScript ? "工程已重置，正确文案已保留" : "工程已恢复到初始状态");
           },
           "重置工程",
+          {preserveScriptOption:true},
         );
       };
       $("clearProjectCache").onclick = () => {
@@ -27434,7 +27827,9 @@ function scaleTimelineClipGeometry(ratio) {
       function captionLayoutPayload(mode) {
         return {
           captionLines: normalizeCaptionLineMode(mode ?? state.captionLines),
-          naturalPunctuation: !!state.naturalCaptionPunctuation || state.captionStyle?.captionMotion === "vertical-scroll",
+          naturalPunctuation: !!state.naturalCaptionPunctuation,
+          maxWords: 10,
+          maxChars: 34,
           boxWidth: state.captionTransform?.width,
           canvasWidth: state.width,
           scale: state.captionTransform?.scale || 1,
@@ -27600,6 +27995,24 @@ function scaleTimelineClipGeometry(ratio) {
         }
       };
       $("presetList").onclick = (e) => {
+        const restoreHiddenBtn = e.target.closest("[data-restore-hidden-builtin-presets]");
+        if (restoreHiddenBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          window.restoreHiddenBuiltinCaptionPresets?.();
+          return;
+        }
+        const hideBuiltinBtn = e.target.closest("[data-hide-builtin-preset]");
+        if (hideBuiltinBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          const key = hideBuiltinBtn.dataset.hideBuiltinPreset;
+          const target = presets.find((preset) => builtinCaptionPresetKey(preset) === key);
+          if (target && confirm(`确定从预设列表删除「${target.name}」吗？已应用到字幕的样式不受影响。`)) {
+            if (window.hideBuiltinCaptionPreset?.(key)) toast(`已删除预设「${target.name}」`);
+          }
+          return;
+        }
         const editBtn = e.target.closest("[data-edit-preset]");
         if (editBtn) {
           e.stopPropagation();
@@ -28185,9 +28598,27 @@ function registerFontFace(font) {
           const result = unwrap(await window.native.openAntigravityLogin({source:"review-settings",userInitiated:true}));
           $("antigravityHint").className = "status";
           $("antigravityHint").textContent = result.alreadyOpen
-            ? "登录流程仍在运行。完成浏览器授权后点「检测」；若页面显示授权码，再粘贴到下方提交。"
-            : "正在启动 Google 登录。完成浏览器授权后点「检测」；若页面显示授权码，再粘贴到下方提交。";
-          toast("登录流程已启动");
+            ? "登录流程仍在运行，正在确认 Google 授权是否已打开…"
+            : "agy 已启动，正在等待 Google 登录选项…";
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            const login = unwrap(await window.native.getAntigravityLoginStatus());
+            if (login.oauthSelectionSent || login.stage === "waiting-for-browser") {
+              $("antigravityHint").className = "status";
+              $("antigravityHint").textContent = "已启动 Google 登录。完成浏览器授权后点「检测」；若页面显示授权码，再粘贴到下方提交。";
+              toast("Google 登录已启动");
+              return;
+            }
+            if (login.error || login.stage === "error") {
+              $("antigravityHint").className = "status error";
+              $("antigravityHint").textContent = login.error || "agy 登录流程没有启动，请检查安装和路径后重试。";
+              toast("登录流程未启动");
+              return;
+            }
+          }
+          $("antigravityHint").className = "status warn";
+          $("antigravityHint").textContent = "agy 仍在启动，但尚未确认 Google 登录选项。稍后可点「检测」；若没有打开浏览器，请重试登录。";
+          toast("尚未确认 Google 登录已打开");
         } catch (e) {
           $("antigravityHint").className = "status error";
           $("antigravityHint").textContent = e.message;
@@ -30195,6 +30626,185 @@ function registerFontFace(font) {
       renderAutoTranscript();
 let openProjectTabs = [];
 let projectTabSwitchBusy = false;
+let openTabsMatchBusy = false;
+let openTabsMatchPreparing = false;
+let openTabsExportBusy = false;
+const openProjectBackgroundExportJobs = window.openProjectBackgroundExportJobs || new Map();
+window.openProjectBackgroundExportJobs = openProjectBackgroundExportJobs;
+const openProjectBackgroundMatchJobs = window.openProjectBackgroundMatchJobs || new Map();
+window.openProjectBackgroundMatchJobs = openProjectBackgroundMatchJobs;
+
+function cloneProjectMatchData(data) {
+  try { return structuredClone(data || {}); }
+  catch { return JSON.parse(JSON.stringify(data || {})); }
+}
+
+function withIsolatedProjectMatchState(projectData, callback) {
+  const activeState = { ...state };
+  const data = cloneProjectMatchData(projectData);
+  for (const key of Object.keys(state)) delete state[key];
+  Object.assign(state, data, {
+    videoLayers: data.videoLayers || [],
+    libraryAssets: data.libraryAssets || [],
+    hiddenLibraryPaths: data.hiddenLibraryPaths || [],
+    audioAssets: data.audioAssets || [],
+    images: data.images || [],
+    titles: data.titles || [],
+    captions: data.captions || [],
+    reviewCaptions: data.reviewCaptions || [],
+    issues: data.issues || [],
+    matchIssues: data.matchIssues || data.issues || [],
+    removals: data.removals || [],
+    manualCuts: data.manualCuts || [],
+    audioCuts: data.audioCuts || [],
+    mainAudioRemovals: data.mainAudioRemovals || data.removals || [],
+    mainAudioManualCuts: data.mainAudioManualCuts || data.manualCuts || [],
+    mainVideoClipOffsets: data.mainVideoClipOffsets || {},
+    mainAudioClipOffsets: data.mainAudioClipOffsets || {},
+    mainAudioTrackMap: data.mainAudioTrackMap || {},
+    trackLocks: data.trackLocks || {},
+    trackSyncLocks: data.trackSyncLocks || {},
+    captionLines: data.captionLines || 1,
+    captionStyle: data.captionStyle || {},
+    captionTransform: data.captionTransform || { scale: 1, width: Number(data.width) || 1080 },
+    audio: { speed: 1, ...(data.audio || {}) },
+    avLinked: data.avLinked !== false,
+    sourceDuration: Number(data.sourceDuration || 0),
+    width: Number(data.width || 1080),
+    height: Number(data.height || 1920),
+    naturalCaptionPunctuation: typeof window.__captionWorkflowPreferences?.naturalCaptionPunctuation === 'boolean'
+      ? window.__captionWorkflowPreferences.naturalCaptionPunctuation
+      : data.naturalCaptionPunctuation !== false,
+  });
+  try {
+    return callback();
+  } finally {
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, activeState);
+  }
+}
+
+function backgroundMatchMediaSignature(items = []) {
+  return (items || []).map(item => [
+    item.id || '', item.path || '', item.sourceMediaId || '', item.trackId || '',
+    Number(item.start || 0), Number(item.end || 0), Number(item.sourceStart || 0),
+    Number(item.sourceEnd || 0), Number(item.playbackRate || 0),
+  ]);
+}
+
+function backgroundMatchContextSignature(data = {}) {
+  const workflowPunctuation = window.__captionWorkflowPreferences?.naturalCaptionPunctuation;
+  return JSON.stringify({
+    script: String(data.script || data.autoCaptionScript || '').trim(),
+    manuscriptLanguage: String(data.manuscriptLanguage || 'en'),
+    video: [data.video?.path || '', Number(data.sourceDuration || 0)],
+    timeline: [data.avLinked, data.audio?.speed, data.removals, data.manualCuts,
+      data.mainAudioRemovals, data.mainAudioManualCuts, data.audioCuts,
+      data.mainTimelineOffset, data.mainAudioTimelineOffset,
+      data.mainVideoClipOffsets, data.mainAudioClipOffsets,
+      backgroundMatchMediaSignature(data.videoLayers),
+      backgroundMatchMediaSignature(data.audioAssets)],
+    captions: [data.captions || [], data.autoTranscript || null,
+      data.reviewCaptions || [], data.issues || [], data.matchIssues || []],
+    settings: [data.captionLines,
+      typeof workflowPunctuation === 'boolean' ? workflowPunctuation : data.naturalCaptionPunctuation,
+      data.captionStyle,
+      data.captionTransform, data.width, data.height, data.trackLocks, data.trackSyncLocks],
+  });
+}
+
+const backgroundMatchSavedFields = [
+  'recognizedText', 'recognizedTextCleared', 'issues', 'matchIssues',
+  'alignmentOperations', 'alignmentDuration', 'captions', 'autoTranscript', 'reviewCaptions',
+];
+
+function mergeBackgroundMatchResult(projectData, result, groupedCaptions, sourceClips) {
+  return withIsolatedProjectMatchState(projectData, () => {
+    state.recognizedText = result.transcript || '';
+    state.recognizedTextCleared = false;
+    const targetTrack = state.autoTranscript?.trackId || 'caption';
+    const targetCaptions = state.captions.filter(caption => (caption.trackId || 'caption') === targetTrack);
+    const deletedSources = targetCaptions.length ? state.autoTranscript?.deletedSources || [] : [];
+    const otherCaptions = state.captions.filter(caption => (caption.trackId || 'caption') !== targetTrack);
+    const otherReviews = state.reviewCaptions.filter(review => review.captionTrackId && review.captionTrackId !== targetTrack);
+    const otherReviewIds = new Set(otherReviews.map(review => review.issueId || review.id));
+    const otherIssues = (state.issues || []).filter(issue => otherReviewIds.has(issue.id));
+    state.issues = [...otherIssues, ...(result.issues || [])];
+    state.matchIssues = (result.issues || []).map(issue => ({ ...issue }));
+    state.alignmentOperations = result.operations || [];
+    state.alignmentDuration = Number(result.outputDuration || state.sourceDuration || 0);
+    const reconciliation = reconcileCaptionAdditions(
+      bindMatchedCaptionSources(groupedCaptions, sourceClips),
+      targetCaptions,
+      state.autoTranscript?.additionBaseline || [],
+      state.autoTranscript?.editBaseline || [],
+      deletedSources,
+    );
+    const binding = bindGeneratedTranscript(reconciliation.captions, targetTrack);
+    state.captions = [...otherCaptions, ...reconciliation.captions];
+    state.autoTranscript = {
+      ...binding,
+      deletedSources,
+      additionBaseline: reconciliation.baseline,
+      editBaseline: reconciliation.editBaseline,
+      trackId: state.autoTranscript?.trackId || 'caption',
+      text: state.recognizedText,
+      sourcePath: state.video.path,
+      sourceSegments: result.sourceSegments || [],
+      scriptAssisted: true,
+      panelOpen: true,
+    };
+    state.reviewCaptions = (result.reviewCaptions || []).filter(review =>
+      ['missing', 'mismatch', 'repeat'].includes(review.type),
+    ).filter(review => !reconciliation.resolvedIssueIds.has(review.issueId || review.id));
+    state.reviewCaptions = [...otherReviews, ...bindMatchedReviewSources(state.reviewCaptions, sourceClips)
+      .map(review => ({ ...review, transcriptId: binding.id, captionTrackId: state.autoTranscript.trackId }))];
+    state.issues = state.issues.filter(issue => !reconciliation.resolvedIssueIds.has(issue.id));
+    state.matchIssues = state.matchIssues.filter(issue => !reconciliation.resolvedIssueIds.has(issue.id));
+    return Object.fromEntries(backgroundMatchSavedFields.map(key => [key, cloneProjectMatchData(state[key])]));
+  });
+}
+
+async function readOpenProjectMatchData(projectId) {
+  if (state.editorActive && state.projectId === projectId) {
+    await flushAutoSave();
+    return { id: projectId, name: state.projectName, data: projectData() };
+  }
+  return nativeCall('loadProject', projectId);
+}
+
+async function applyBackgroundMatchResult(job, result) {
+  const beforeGrouping = await readOpenProjectMatchData(job.id);
+  const beforeData = beforeGrouping?.data || beforeGrouping || {};
+  if (backgroundMatchContextSignature(beforeData) !== job.contextSignature)
+    return { state: 'stale', name: job.name };
+  let groupedCaptions = result.captions || [];
+  if (groupedCaptions.length) {
+    try {
+      const layout = withIsolatedProjectMatchState(beforeData, () => captionLayoutPayload(beforeData.captionLines));
+      groupedCaptions = unwrap(await window.native.regroupCaptions({ captions: groupedCaptions, ...layout })) || groupedCaptions;
+    } catch { /* Keep the analysis captions if grouping is unavailable. */ }
+  }
+  const latestRecord = await readOpenProjectMatchData(job.id);
+  const latestData = latestRecord?.data || latestRecord || {};
+  if (backgroundMatchContextSignature(latestData) !== job.contextSignature)
+    return { state: 'stale', name: job.name };
+  const updates = mergeBackgroundMatchResult(latestData, result, groupedCaptions, job.sourceClips);
+  const savedData = { ...latestData, ...updates };
+  await nativeCall('saveProjectSnapshot', {
+    projectId: job.id,
+    projectName: latestRecord?.name || job.name,
+    data: savedData,
+  });
+  if (state.editorActive && state.projectId === job.id &&
+      backgroundMatchContextSignature(projectData()) === job.contextSignature) {
+    snapshot();
+    Object.assign(state, updates);
+    renderAll();
+    queueAutosave();
+  }
+  return { state: 'completed', name: job.name };
+}
 
 function renderOpenProjectTabs() {
   const bar = $('openProjectTabs');
@@ -30203,6 +30813,16 @@ function renderOpenProjectTabs() {
   bar.replaceChildren();
   bar.hidden = !openProjectTabs.length;
   strip.hidden = !openProjectTabs.length;
+  const matchAll = $('matchAllOpenProjects');
+  if (matchAll) {
+    matchAll.hidden = openProjectTabs.length < 2;
+    matchAll.disabled = openTabsMatchBusy || openTabsExportBusy || projectTabSwitchBusy;
+  }
+  const exportAll = $('exportAllOpenProjects');
+  if (exportAll) {
+    exportAll.hidden = openProjectTabs.length < 2;
+    exportAll.disabled = openTabsExportBusy || openTabsMatchBusy || projectTabSwitchBusy;
+  }
   for (const project of openProjectTabs) {
     const active = state.editorActive && state.projectId === project.id;
     const wrapper = document.createElement('div');
@@ -30214,7 +30834,7 @@ function renderOpenProjectTabs() {
     select.setAttribute('role', 'tab');
     select.setAttribute('aria-selected', String(active));
     select.title = project.name;
-    select.disabled = projectTabSwitchBusy;
+    select.disabled = projectTabSwitchBusy || openTabsExportBusy || (openTabsMatchBusy && openTabsMatchPreparing);
     const name = document.createElement('span');
     name.className = 'project-tab-name';
     name.textContent = project.name || '未命名工程';
@@ -30226,7 +30846,7 @@ function renderOpenProjectTabs() {
     close.textContent = '×';
     close.title = '关闭标签（不会删除工程）';
     close.setAttribute('aria-label', `关闭工程标签：${project.name || '未命名工程'}`);
-    close.disabled = projectTabSwitchBusy;
+    close.disabled = projectTabSwitchBusy || openTabsExportBusy || openProjectBackgroundMatchJobs.has(project.id);
     close.onclick = event => {
       event.preventDefault();
       event.stopPropagation();
@@ -30283,7 +30903,8 @@ function syncOpenProjectTab(id, name) {
   renderOpenProjectTabs();
 }
 
-async function activateOpenProjectTab(id) {
+async function activateOpenProjectTab(id, { allowBatch = false } = {}) {
+  if ((openTabsExportBusy || (openTabsMatchBusy && openTabsMatchPreparing)) && !allowBatch) return;
   if (!id || id === state.projectId || projectTabSwitchBusy) return;
   if (!openProjectTabs.some(project => project.id === id)) return;
   if (state.exportPreparing) {
@@ -30314,12 +30935,17 @@ async function activateOpenProjectTab(id) {
 }
 
 async function closeOpenProjectTab(id) {
-  if (projectTabSwitchBusy) return;
+  if (projectTabSwitchBusy || openTabsExportBusy) return;
   const index = openProjectTabs.findIndex(project => project.id === id);
   if (index < 0) return;
+  if (openProjectBackgroundMatchJobs.has(id)) {
+    toast('该工程正在后台匹配，完成前不能关闭它');
+    return;
+  }
   const isActive = state.editorActive && state.projectId === id;
   if ((state.exportPreparing && state.exportPreparingProjectId === id) ||
-      (state.exportJobId && state.exportProjectId === id)) {
+      (state.exportJobId && state.exportProjectId === id) ||
+      [...openProjectBackgroundExportJobs.values()].some(job => job.projectId === id)) {
     toast('该工程正在后台导出，导出完成前不能关闭它');
     return;
   }
@@ -30344,6 +30970,208 @@ async function closeOpenProjectTab(id) {
   openProjectTabs = openProjectTabs.filter(project => project.id !== id);
   renderOpenProjectTabs();
 }
+
+$('matchAllOpenProjects')?.addEventListener('click', async () => {
+  if (openTabsMatchBusy || openTabsExportBusy || openProjectTabs.length < 2) return;
+  if (state.exportPreparing || state.exportJobId || window.mediaOperationBusy || captionAnalysisActive) {
+    toast('请先完成当前字幕或素材处理，再使用一键匹配');
+    return;
+  }
+  openTabsMatchBusy = true;
+  openTabsMatchPreparing = true;
+  const projectIds = openProjectTabs.map(project => project.id);
+  const button = $('matchAllOpenProjects');
+  const originalButtonText = button?.textContent || '所有打开工程一键匹配';
+  let skipped = 0;
+  let failed = 0;
+  let updated = 0;
+  for (const project of openProjectTabs) openProjectBackgroundMatchJobs.set(project.id, { state: 'preparing' });
+  renderOpenProjectTabs();
+  try {
+    if (button) button.textContent = '准备后台匹配…';
+    await flushAutoSave();
+    const records = await Promise.all(projectIds.map(async id => {
+      try { return { id, record: await nativeCall('loadProject', id) }; }
+      catch (error) { return { id, error }; }
+    }));
+    const currentProjectSnapshot = state.editorActive
+      ? { id: state.projectId, name: state.projectName, data: projectData() }
+      : null;
+    const candidates = [];
+    for (const { id, record, error } of records) {
+      if (error || !record) {
+        failed += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
+      }
+      const sourceRecord = currentProjectSnapshot?.id === id ? currentProjectSnapshot : record;
+      const data = cloneProjectMatchData(sourceRecord.data || sourceRecord);
+      data.projectId = record.id || data.projectId || id;
+      data.projectName = sourceRecord.name || record.name || data.projectName || openProjectTabs.find(project => project.id === id)?.name || '未命名工程';
+      const script = String(data.script || data.autoCaptionScript || '').trim();
+      if (!data.video?.path || !script) {
+        skipped += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
+      }
+      const locked = withIsolatedProjectMatchState(data, () =>
+        !!data.autoTranscript?.trackId && isTrackLocked(data.autoTranscript.trackId),
+      );
+      if (locked) {
+        skipped += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
+      }
+      const sourceClips = withIsolatedProjectMatchState(data, () => manuscriptSourceClips());
+      if (!sourceClips.length) {
+        skipped += 1;
+        openProjectBackgroundMatchJobs.delete(id);
+        continue;
+      }
+      candidates.push({
+        id,
+        name: data.projectName,
+        data,
+        script,
+        sourceClips,
+        contextSignature: backgroundMatchContextSignature(data),
+      });
+    }
+    if (!candidates.length) {
+      toast(`没有工程可以匹配：${skipped} 个跳过，${failed} 个读取失败`);
+      return;
+    }
+    const model = unwrap(await window.native.modelStatus());
+    if (!model.ready && !model.installed) {
+      const preferred = model.preferredEngine || model.engine;
+      if (preferred === 'gemini') throw new Error('请保存 Gemini API Key，或配置 Vertex Key / 服务账号');
+      if (preferred === 'deepgram') throw new Error('请先保存 Deepgram API Key');
+      if (preferred === 'local') throw new Error('请先下载当前选的本地 Whisper 模型');
+      throw new Error('请先保存 Groq API Key，或把听写改成本地 / Deepgram / Gemini');
+    }
+    const started = await Promise.all(candidates.map(async job => {
+      try {
+        const { jobId } = unwrap(await window.native.startScriptAnalysis({
+          inputPath: job.data.video.path,
+          duration: job.data.sourceDuration,
+          script: job.script,
+          scriptLanguage: job.data.manuscriptLanguage || '',
+          removals: [],
+          sourceClips: job.sourceClips,
+          alignmentOnly: false,
+          forceRecognition: false,
+          captionLines: job.data.captionLines || 1,
+          naturalPunctuation: typeof window.__captionWorkflowPreferences?.naturalCaptionPunctuation === 'boolean'
+            ? window.__captionWorkflowPreferences.naturalCaptionPunctuation
+            : job.data.naturalCaptionPunctuation !== false,
+        }));
+        job.jobId = jobId;
+        openProjectBackgroundMatchJobs.set(job.id, { state: 'running', jobId });
+        return { job };
+      } catch (error) {
+        failed += 1;
+        openProjectBackgroundMatchJobs.delete(job.id);
+        return { job, error };
+      }
+    }));
+    const runningJobs = started.filter(item => item.jobId || item.job?.jobId).map(item => item.job);
+    openTabsMatchPreparing = false;
+    renderOpenProjectTabs();
+    if (button) button.textContent = `后台匹配 0/${runningJobs.length}`;
+    if (!runningJobs.length) {
+      toast(`后台匹配未能启动：${failed} 个失败，${skipped} 个跳过`);
+      return;
+    }
+    let finished = 0;
+    const results = await Promise.all(runningJobs.map(async job => {
+      try {
+        while (true) {
+          await new Promise(resolve => setTimeout(resolve, 600));
+          const status = unwrap(await window.native.scriptAnalysisStatus(job.jobId));
+          const marker = openProjectBackgroundMatchJobs.get(job.id);
+          if (marker) marker.progress = Number(status.progress || 0);
+          if (status.state === 'completed') return await applyBackgroundMatchResult(job, status.result || {});
+          if (status.state === 'failed') throw new Error(status.error || '匹配失败');
+          if (status.state === 'cancelled') throw new Error('匹配任务已取消');
+        }
+      } catch (error) {
+        return { state: 'failed', name: job.name, error: error.message || String(error) };
+      } finally {
+        finished += 1;
+        if (button) button.textContent = `后台匹配 ${finished}/${runningJobs.length}`;
+        openProjectBackgroundMatchJobs.delete(job.id);
+        renderOpenProjectTabs();
+      }
+    }));
+    updated = results.filter(result => result.state === 'completed').length;
+    skipped += results.filter(result => result.state === 'stale').length;
+    failed += results.filter(result => result.state === 'failed').length;
+    const details = results.filter(result => result.state === 'failed').slice(0, 2)
+      .map(result => `${result.name}：${result.error}`).join('；');
+    toast(`后台并行匹配完成：${updated} 个已更新，${skipped} 个跳过，${failed} 个失败${details ? `（${details}）` : ''}`);
+  } catch (error) {
+    toast(error.message || String(error));
+  } finally {
+    openTabsMatchPreparing = false;
+    for (const id of projectIds) openProjectBackgroundMatchJobs.delete(id);
+    openTabsMatchBusy = false;
+    if (button) button.textContent = originalButtonText;
+    renderOpenProjectTabs();
+  }
+});
+
+$('exportAllOpenProjects')?.addEventListener('click', async () => {
+  if (openTabsExportBusy || openTabsMatchBusy || openProjectTabs.length < 2) return;
+  if (state.exportPreparing || state.exportJobId || window.mediaOperationBusy || captionAnalysisActive) {
+    toast('请先完成当前导出、字幕或素材处理，再使用一键导出');
+    return;
+  }
+  openTabsExportBusy = true;
+  const originalProjectId = state.projectId;
+  const projectIds = openProjectTabs.map(project => project.id);
+  let started = 0;
+  let skipped = 0;
+  renderOpenProjectTabs();
+  try {
+    for (const id of projectIds) {
+      if (!openProjectTabs.some(project => project.id === id)) continue;
+      if (state.projectId !== id) {
+        await activateOpenProjectTab(id, { allowBatch: true });
+        if (state.projectId !== id) continue;
+      }
+      const projectName = openProjectTabs.find(project => project.id === id)?.name || '未命名工程';
+      if (!state.video) {
+        skipped += 1;
+        toast(`工程「${projectName}」没有主视频，已跳过`);
+        continue;
+      }
+      try {
+        updateExportProgressIndicator(`准备导出：${projectName}`, true);
+        restoreExportDevice();
+        await restoreAllExportPreferences();
+        $('exportName').value = `${state.video.name.replace(/\.[^.]+$/, '')}-Edited`;
+        $('exportResolution').value = 'current';
+        const result = await exportVideo({ direct: true, background: true, projectName });
+        if (result?.ok) started += 1;
+        else {
+          skipped += 1;
+          toast(`工程「${projectName}」未能启动导出：${result?.error || '请检查工程素材和导出设置'}`);
+        }
+      } catch (error) {
+        skipped += 1;
+        toast(`工程「${projectName}」导出失败：${error?.message || error}`);
+      }
+    }
+  } finally {
+    if (originalProjectId && state.projectId !== originalProjectId && openProjectTabs.some(project => project.id === originalProjectId)) {
+      await activateOpenProjectTab(originalProjectId, { allowBatch: true });
+    }
+    openTabsExportBusy = false;
+    renderOpenProjectTabs();
+    renderOpenProjectBackgroundExports();
+    if (started) toast(`已启动 ${started} 个后台导出任务${skipped ? `，${skipped} 个工程跳过` : ''}`);
+  }
+});
 
 function removeOpenProjectTab(id) {
   if (state.editorActive && state.projectId === id) return;
@@ -30606,9 +31434,6 @@ async function detectRepeatedReadingOnTimeline(button) {
   }
 }
 
-$("detectRepeatedReading")?.addEventListener("click", event => {
-  void detectRepeatedReadingOnTimeline(event.currentTarget);
-});
 $("closeRepeatedReading")?.addEventListener("click", () => $("repeatedReadingModal")?.classList.remove("on"));
 $("clearRepeatedReading")?.addEventListener("click", () => {
   const before = state.reviewCaptions?.length || 0;
@@ -31443,8 +32268,36 @@ async function restoreAllExportPreferences(){
  updateExportSummary();
 }
 for(const id of [...exportPreferenceFields,'exportUseGpu','exportUseCpu'])for(const name of ['input','change'])$(id)?.addEventListener(name,()=>{if($('exportSpeedValue').disabled||$('exportSpeedValue').checkValidity())persistAllExportPreferences();});
-$('ccProofread').addEventListener('change',()=>nativeCall('saveExportPreferences',{ccProofread:$('ccProofread').checked}).catch(e=>toast(e.message)));
-nativeCall('loadExportPreferences').then(value=>{if(typeof value.ccProofread==='boolean')$('ccProofread').checked=value.ccProofread;}).catch(()=>{});
+window.__captionWorkflowPreferences = { ccProofread: true, naturalCaptionPunctuation: true };
+window.__captionWorkflowPreferencesReady = nativeCall('loadExportPreferences').then(value=>{
+ const migrateCaptionPreferences=String(value?.captionWorkflowPreferencesVersion||'')!=='1';
+ const preferences={
+  ccProofread:!migrateCaptionPreferences&&typeof value?.ccProofread==='boolean'?value.ccProofread:true,
+  naturalCaptionPunctuation:!migrateCaptionPreferences&&typeof value?.naturalCaptionPunctuation==='boolean'?value.naturalCaptionPunctuation:true,
+ };
+ if(migrateCaptionPreferences)nativeCall('saveExportPreferences',{...preferences,captionWorkflowPreferencesVersion:'1'}).catch(()=>{});
+ window.__captionWorkflowPreferences=preferences;
+ $('ccProofread').checked=preferences.ccProofread;
+ const natural=$('naturalCaptionPunctuation');
+ if(natural){natural.checked=preferences.naturalCaptionPunctuation;state.naturalCaptionPunctuation=preferences.naturalCaptionPunctuation;}
+ return preferences;
+}).catch(()=>{
+ const preferences={ccProofread:true,naturalCaptionPunctuation:true};
+ window.__captionWorkflowPreferences=preferences;
+ $('ccProofread').checked=true;
+ const natural=$('naturalCaptionPunctuation');
+ if(natural){natural.checked=true;state.naturalCaptionPunctuation=true;}
+ return preferences;
+});
+let captionWorkflowPreferenceQueue=Promise.resolve();
+function persistCaptionWorkflowPreference(key,value){
+ window.__captionWorkflowPreferences={...(window.__captionWorkflowPreferences||{}),[key]:!!value};
+ captionWorkflowPreferenceQueue=captionWorkflowPreferenceQueue.catch(()=>{}).then(()=>nativeCall('saveExportPreferences',{[key]:!!value,captionWorkflowPreferencesVersion:'1'}));
+ captionWorkflowPreferenceQueue.catch(error=>toast(`识别偏好保存失败：${error.message||error}`));
+ return captionWorkflowPreferenceQueue;
+}
+$('ccProofread').addEventListener('change',()=>persistCaptionWorkflowPreference('ccProofread',$('ccProofread').checked));
+$('naturalCaptionPunctuation')?.addEventListener('change',()=>persistCaptionWorkflowPreference('naturalCaptionPunctuation',$('naturalCaptionPunctuation').checked));
 const compoundEditFrames=[];
 function pasteNestedClipboardGroups(clipboard,ids,shift){
  for(const group of clipboard.compounds||[]){

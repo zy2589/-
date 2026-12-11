@@ -514,6 +514,18 @@ def apply_appearance(root, appearance):
     style.configure('Cell.TEntry', padding=(5, 5), borderwidth=0,
                     lightcolor=colors['field'], darkcolor=colors['field'])
     style.map('Cell.TEntry', bordercolor=[('focus', colors['border']), ('!focus', colors['field'])])
+    style.layout('Cell.TCombobox', style.layout('TCombobox'))
+    style.configure('Cell.TCombobox', padding=(5, 5), relief='flat', borderwidth=0,
+                    fieldbackground=colors['field'], foreground=colors['fg'],
+                    background=colors['field'], bordercolor=colors['field'],
+                    lightcolor=colors['field'], darkcolor=colors['field'],
+                    arrowsize=16, arrowcolor=colors['fg'])
+    style.map('Cell.TCombobox',
+              fieldbackground=[('readonly', colors['field']), ('!disabled', colors['field'])],
+              foreground=[('disabled', colors['disabled']), ('!disabled', colors['fg'])],
+              selectbackground=[('!disabled', colors['select'])],
+              selectforeground=[('!disabled', '#ffffff')],
+              bordercolor=[('focus', colors['border']), ('!focus', colors['field'])])
     style.configure('Path.TEntry', padding=(6, 5), relief='flat', borderwidth=0,
                     fieldbackground=colors['field'], bordercolor=colors['field'],
                     lightcolor=colors['field'], darkcolor=colors['field'])

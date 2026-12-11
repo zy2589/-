@@ -285,7 +285,7 @@ function addLibraryAsset(media, kind) {
               applyMediaAnalysisResult(filePath, job.result || {}, jobId);
               break;
             }
-            if (job.state === "failed") break;
+            if (["failed", "cancelled"].includes(job.state)) break;
           }
         } catch (error) {
           console.warn("media analysis", error);

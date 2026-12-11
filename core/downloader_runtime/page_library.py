@@ -11,15 +11,14 @@ from page_cache import (read_pages, ordered_page_numbers, page_footer, page_desi
                         template_footer_with_phone)
 from local_design import LocalEditor
 from build_cache_catalog import build
-from desktop_ui import PALETTES, apply_appearance, style_menu
-from template_translation import LANGUAGES, LANGUAGE_CODES
+from desktop_ui import PALETTES, ToolTip, apply_appearance, style_menu
+from template_translation import LANGUAGES, language_code_for_name, language_name_for_code
 
 
 class PageLibrary:
     def __init__(self, app):
         self.app=app
         self.path=app.cache_path
-        self.language_names={code:language for language,code in LANGUAGE_CODES.items()}
         self.window=tk.Toplevel(app.root)
         self.window.title('引流模板管理')
         screen_w=self.window.winfo_screenwidth();screen_h=self.window.winfo_screenheight()
@@ -43,8 +42,10 @@ class PageLibrary:
         language_tools.pack(fill='x',pady=(0,6))
         ttk.Label(language_tools,text='新模板语种').pack(anchor='w')
         self.new_template_language=tk.StringVar(master=self.window,value='法语')
-        ttk.Combobox(language_tools,textvariable=self.new_template_language,
-                     values=list(LANGUAGES),state='readonly',width=18).pack(fill='x',pady=(3,4))
+        language_pick=ttk.Combobox(language_tools,textvariable=self.new_template_language,
+                                   values=list(LANGUAGES),state='normal',width=18)
+        language_pick.pack(fill='x',pady=(3,4))
+        ToolTip(language_pick,'可下拉选择程序语种列表，也可输入其他语言名称；同名语种需在下载行和模板库中保持一致。')
         self.add_button=ttk.Button(language_tools,text='新增模板',command=self.add)
         self.add_button.pack(fill='x',pady=(0,4))
         self.language_copy_button=ttk.Button(language_tools,text='从英语模板复制并新建',
@@ -153,7 +154,7 @@ class PageLibrary:
         page=self.pages.get(number,{})
         name=' '.join(str(page.get('page_name') or '').split())
         language=page.get('template_language','en')
-        language_name=self.language_names.get(language,str(language))
+        language_name=language_name_for_code(language) or str(language)
         if name and name!=f'模板 {position}':return name
         return f'模板 {position} · {language_name}'
 
@@ -231,7 +232,7 @@ class PageLibrary:
             design=page_design(self.pages,str(number),self.app.theme.get(),self.app.layout.get(),read_style(self.path))
             design['footer']=design['footer'].replace(source_phone,phone,1);design['phone']=phone;design['phone_input']=phone
             design['template_language']=page.get('template_language','en')
-            language_name=self.language_names.get(design['template_language'],design['template_language'])
+            language_name=language_name_for_code(design['template_language']) or design['template_language']
             self.notice.configure(text=f'{language_name}模板 · 文案和号码独立保存；标题里的神、耶稣、圣灵会按所选语种自动高亮。白天/黑天主题会沿用当前设置。')
         except ValueError:
             footer='';self.phone.set('' if page.get('origin')=='local' else self.template_1_phone())
@@ -302,9 +303,9 @@ class PageLibrary:
     def create_language_template(self):
         if not self.allowed():return
         language=self.new_template_language.get().strip()
-        code=LANGUAGE_CODES.get(language)
-        if not code or code=='en':
-            messagebox.showinfo('新建语种模板','英语模板已存在；请选择其他语种来复制。',parent=self.window)
+        code=language_code_for_name(language)
+        if not language or code=='en':
+            messagebox.showinfo('新建语种模板','英语模板已存在；请选择其他语种或输入其他语言名称。',parent=self.window)
             return
         try:
             self.pages=read_pages(self.path)

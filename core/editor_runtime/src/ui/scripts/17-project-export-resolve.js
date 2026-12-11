@@ -885,9 +885,8 @@ function persistedMediaItem(item, preserveWaveform = false) {
         try {
         reportExportFeedback("");
         const exportSpeed = selectedExportSpeed();
-        if (!Number.isFinite(exportSpeed) || (exportSpeed !== 1 && (exportSpeed < 1.1 || exportSpeed > 2)) ||
-            ($("exportSpeedMode").value === "custom" && exportSpeed < 1.1))
-          return reportExportFeedback("请输入 1.1～2.0 之间的导出倍速");
+        if (!Number.isFinite(exportSpeed) || exportSpeed <= 0)
+          return reportExportFeedback("请输入大于 0 的有效导出倍速");
         const blocked = blockingScriptureOnTimeline();
         if (blocked.length) {
           const issue = blocked[0];
@@ -1968,6 +1967,7 @@ function persistedMediaItem(item, preserveWaveform = false) {
           "确定重置整个工程？所有轨道、素材和参数都会清空，原素材会移入工程的重置历史目录。",
           async ({preserveScript = false} = {}) => {
             const reset = await nativeCall("resetProject", {projectId:state.projectId,preserveScript});
+            unloadEditorMedia();
             await enterProject(reset);
             toast(preserveScript ? "工程已重置，正确文案已保留" : "工程已恢复到初始状态");
           },

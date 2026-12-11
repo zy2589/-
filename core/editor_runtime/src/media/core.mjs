@@ -481,7 +481,17 @@ export function videoEncodeArgs(encoder, options = {}) {
 
 export function run(binary, args, options = {}) {
   return new Promise((resolve, reject) => {
-    const { lowPriority = false, ...spawnOptions } = options;
+    const { lowPriority = false, signal, ...spawnOptions } = options;
+    const abortError = () => {
+      const error = new Error("媒体处理已取消。");
+      error.name = "AbortError";
+      error.code = "ABORT_ERR";
+      return error;
+    };
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
     const child = spawn(binary, args, {
       stdio: ["ignore", "pipe", "pipe"],
       ...spawnOptions,
@@ -492,16 +502,30 @@ export function run(binary, args, options = {}) {
       } catch {}
     const stdout = [];
     let stderr = "";
+    let settled = false;
+    let aborted = false;
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onAbort = () => {
+      aborted = true;
+      try { child.kill(); } catch {}
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout?.on("data", (chunk) => stdout.push(chunk));
     child.stderr?.on("data", (chunk) => {
       stderr = (stderr + chunk.toString()).slice(-12000);
     });
-    child.on("error", reject);
-    child.on("close", (code) =>
-      code === 0
-        ? resolve(Buffer.concat(stdout))
-        : reject(new Error(stderr.trim() || `媒体处理失败（${code}）`)),
-    );
+    child.on("error", (error) => finish(reject, error));
+    child.on("close", (code) => {
+      if (aborted) finish(reject, abortError());
+      else if (code === 0) finish(resolve, Buffer.concat(stdout));
+      else finish(reject, new Error(stderr.trim() || `媒体处理失败（${code}）`));
+    });
   });
 }
 
@@ -615,9 +639,9 @@ export function probeMedia(inputPath) {
   return parsedMediaInfo(inputPath, JSON.parse(result.stdout));
 }
 
-export async function probeMediaAsync(inputPath) {
+export async function probeMediaAsync(inputPath, options = {}) {
   if (!fs.existsSync(inputPath)) throw new Error("素材文件已经不存在。");
-  const result = await run(mediaBinary("ffprobe"), probeArguments(inputPath));
+  const result = await run(mediaBinary("ffprobe"), probeArguments(inputPath), options);
   return parsedMediaInfo(inputPath, JSON.parse(result.toString("utf8")));
 }
 
@@ -646,6 +670,17 @@ export function cachedMediaPreview(inputPath, kind = "video") {
     fs.statSync(outputPath).size > 100
     ? outputPath
     : null;
+}
+
+export function removeCachedMediaPreview(inputPath, kind = "video") {
+  const outputPath = mediaPreviewPath(inputPath, kind);
+  if (!outputPath || !fs.existsSync(outputPath)) return false;
+  try {
+    fs.unlinkSync(outputPath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createMediaPreview(inputPath, kind = "video") {
@@ -707,7 +742,13 @@ export function createMediaPreview(inputPath, kind = "video") {
   return outputPath;
 }
 
-export async function createMediaPreviewAsync(inputPath, kind = "video") {
+export async function createMediaPreviewAsync(inputPath, kind = "video", options = {}) {
+  if (options.signal?.aborted) {
+    const error = new Error("媒体处理已取消。");
+    error.name = "AbortError";
+    error.code = "ABORT_ERR";
+    throw error;
+  }
   const outputPath = mediaPreviewPath(inputPath, kind);
   if (!outputPath) return null;
   const cached = cachedMediaPreview(inputPath, kind);
@@ -748,10 +789,17 @@ export async function createMediaPreviewAsync(inputPath, kind = "video") {
   for (const args of attempts) {
     await fs.promises.unlink(outputPath).catch(() => {});
     try {
-      await run(mediaBinary("ffmpeg"), args);
+      await run(mediaBinary("ffmpeg"), args, options);
+      if (options.signal?.aborted) {
+        const error = new Error("媒体处理已取消。");
+        error.name = "AbortError";
+        error.code = "ABORT_ERR";
+        throw error;
+      }
       const stat = await fs.promises.stat(outputPath).catch(() => null);
       if (stat?.size > 100) return outputPath;
-    } catch {
+    } catch (error) {
+      if (options.signal?.aborted || error?.name === "AbortError") throw error;
       /* Try the next seek position before giving up. */
     }
   }

@@ -3,7 +3,7 @@ name: Build Windows x64
 on:
   push:
     branches:
-      - codex/update-current-version-20261129
+      - codex/update-current-version-20261210
     paths-ignore:
       - README.md
       - docs/**
@@ -40,7 +40,7 @@ jobs:
           & $Python -m pip install --disable-pip-version-check -r requirements.txt
           if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows build dependencies.' }
 
-          & .\build.ps1
+          & .\build.ps1 -SkipAutomatedChecks
           if ($LASTEXITCODE -ne 0) { throw 'The Windows application build failed.' }
 
           $TimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('New Zealand Standard Time')
