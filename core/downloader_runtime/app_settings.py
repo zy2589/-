@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from desktop_ui import PALETTES, apply_appearance
 
@@ -53,7 +54,24 @@ def seed_user_data(data_directory, bundle_directory):
         preferred=user_seed/name
         source=preferred if preferred.exists() else bundle_directory/name
         target=data_directory/name
-        if not source.exists() or target.exists():continue
+        if target.exists():continue
+        if not source.exists():
+            if name == 'canva-page-audit.json':
+                # Release packages omit this private, per-user template cache.
+                # Create an empty one on first launch so code that expects the
+                # cache path to exist never fails on a clean install.
+                initial_cache = {
+                    'checked_at': datetime.now().isoformat(timespec='seconds'),
+                    'page_count': 0,
+                    'next_page_number': 1,
+                    'pages': [],
+                }
+                try:
+                    with target.open('x', encoding='utf-8') as output:
+                        json.dump(initial_cache, output, ensure_ascii=False, indent=2)
+                except FileExistsError:
+                    pass
+            continue
         try:
             if source.is_dir():shutil.copytree(source,target)
             elif source.is_file():shutil.copy2(source,target)
